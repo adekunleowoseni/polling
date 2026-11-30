@@ -443,6 +443,10 @@
       </section>
     </section>
 
+    <section v-else-if="activeTab === 'live-monitor'" class="flex flex-col gap-6">
+      <AdminLiveMonitorPanel />
+    </section>
+
     <section v-else-if="activeTab === 'feeds'" class="flex flex-col gap-6">
       <AdminLiveOperationsPanel
         :units="scopedUnits"

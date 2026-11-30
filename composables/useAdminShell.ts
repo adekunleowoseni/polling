@@ -16,6 +16,7 @@ export const ADMIN_NAV_GROUPS = [
     label: "Command Center",
     items: [
       { id: "overview", label: "Overview", icon: "space_dashboard" },
+      { id: "live-monitor", label: "Live Monitor", icon: "videocam" },
       { id: "feeds", label: "Live Operations & Maps", icon: "map" },
       { id: "snaps", label: "Pictures", icon: "photo_library" },
     ],

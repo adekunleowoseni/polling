@@ -86,17 +86,23 @@ export function useVideoFeeds(intervalMs = 3000) {
       }
     };
     socket.onclose = () => {
-      setTimeout(connectSocket, 3000);
+      if (!stopped) reconnectTimer = setTimeout(connectSocket, 3000);
     };
   }
 
+  let stopped = false;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+
   onMounted(() => {
+    stopped = false;
     refresh();
     pollTimer = setInterval(refresh, intervalMs);
     connectSocket();
   });
 
   onUnmounted(() => {
+    stopped = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     if (pollTimer) clearInterval(pollTimer);
     socket?.close();
   });

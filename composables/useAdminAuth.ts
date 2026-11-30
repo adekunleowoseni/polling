@@ -37,6 +37,7 @@ export const STATE_ADMIN_NAV_TABS = [
 
 export const SUPER_ADMIN_NAV_TABS = [
   ...STATE_ADMIN_NAV_TABS,
+  "live-monitor",
   "budget",
   "payment-gateways",
   "integrations",
