@@ -449,7 +449,10 @@
 
     <section v-else-if="activeTab === 'feeds'" class="flex flex-col gap-6">
       <AdminLiveOperationsPanel
+        ref="liveOpsPanel"
         :units="scopedUnits"
+        :agents="agents"
+        :reassigning="reassigningUnit"
         :loading="loadingUnits"
         :count-edits="countEdits"
         :state-scope="'Ogun State'"
@@ -458,6 +461,7 @@
         @save-count="saveCount"
         @force-offline="forceOffline"
         @delete="deleteUnit"
+        @reassign="reassignUnit"
       />
     </section>
 
@@ -2576,6 +2580,30 @@ async function saveCount(code: string) {
   } catch (err: unknown) {
     const detail = (err as { data?: { detail?: string } })?.data?.detail;
     actionError.value = typeof detail === "string" ? detail : "Failed to update count.";
+  }
+}
+
+const liveOpsPanel = ref<{ closeReassign: () => void } | null>(null);
+const reassigningUnit = ref(false);
+
+async function reassignUnit(code: string, agentId: string) {
+  clearFeedback();
+  reassigningUnit.value = true;
+  try {
+    const res = await $fetch<PollingUnit>(`${apiBase}/admin/polling-units/${code}/reassign`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: { agent_id: agentId },
+    });
+    message.value = `${code} reassigned to ${res.agent_name || "the selected agent"}.`;
+    liveOpsPanel.value?.closeReassign();
+    await loadUnits();
+    await loadAgents();
+  } catch (err: unknown) {
+    const detail = (err as { data?: { detail?: string } })?.data?.detail;
+    actionError.value = typeof detail === "string" ? detail : "Failed to reassign polling unit.";
+  } finally {
+    reassigningUnit.value = false;
   }
 }
 

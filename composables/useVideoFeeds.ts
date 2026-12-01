@@ -11,6 +11,11 @@ export type PollingUnit = {
   device_type: string;
   last_frame_at: string | null;
   created_at: string;
+  /** Admin endpoints only: the agent account that owns the unit. */
+  agent_id?: string | null;
+  agent_name?: string | null;
+  agent_email?: string | null;
+  reassigned_at?: string | null;
 };
 
 export type VideoFeedDashboard = {
