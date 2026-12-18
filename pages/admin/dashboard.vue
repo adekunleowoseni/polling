@@ -823,6 +823,25 @@
         @loaded="onVoteResultsLoaded"
       />
 
+      <NuxtLink
+        to="/admin/inspections"
+        class="flex items-center justify-between gap-4 rounded-2xl bg-surface-container-lowest px-5 py-4 shadow-sm transition hover:bg-surface-container-low"
+      >
+        <div class="flex items-center gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-deep-navy/5 text-primary">
+            <span class="material-symbols-outlined text-[20px]">inventory</span>
+          </span>
+          <div>
+            <h2 class="font-headline-md text-lg font-bold text-primary">Pre-voting material inspections</h2>
+            <p class="text-xs text-outline">
+              Ballot papers, result sheets, BVAS and other materials each unit received before voting, with
+              shortfalls and serial mismatches flagged.
+            </p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-outline">chevron_right</span>
+      </NuxtLink>
+
       <div class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm">
         <div class="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/30 px-5 py-4">
           <div>
