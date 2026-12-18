@@ -100,7 +100,7 @@
           <BrandMark size="sm" name-class="text-pure-white" />
         </div>
         <p class="font-label-caps text-[11px] uppercase tracking-wider text-on-primary-container">
-          Live field monitoring · 99.99% uptime
+          Live field monitoring
         </p>
       </div>
     </footer>

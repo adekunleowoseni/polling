@@ -20,10 +20,17 @@
         <div class="px-6 py-4">
           <div class="flex items-center justify-between rounded-xl bg-surface-container-lowest/5 px-3 py-2 backdrop-blur-md">
             <div class="flex items-center gap-2">
-              <span class="h-2 w-2 animate-pulse rounded-full bg-action-green" />
-              <span class="font-label-caps text-label-caps text-on-navy">System 99.99%</span>
+              <span class="h-2 w-2 rounded-full" :class="apiHealth === 'ok' ? 'animate-pulse bg-action-green' : apiHealth === 'down' ? 'bg-error' : 'bg-outline'" />
+              <span class="font-label-caps text-label-caps text-on-navy">API</span>
             </div>
-            <span class="font-label-caps text-label-caps text-action-green">Active</span>
+            <span
+              class="font-label-caps text-label-caps"
+              :class="apiHealth === 'ok' ? 'text-action-green' : apiHealth === 'down' ? 'text-error' : 'text-on-navy'"
+              :title="apiBase"
+              role="status"
+            >
+              {{ apiHealth === "ok" ? "Connected" : apiHealth === "down" ? "Unreachable" : "Checking…" }}
+            </span>
           </div>
         </div>
 
@@ -154,10 +161,6 @@
             >
               {{ admin.org_name }}
             </div>
-            <div class="hidden items-center gap-2 rounded-full bg-surface-container-low px-3 py-1.5 md:flex">
-              <span class="h-2 w-2 rounded-full bg-action-green" />
-              <span class="font-label-caps text-label-caps text-on-surface">SOC-2 Validated</span>
-            </div>
             <ThemeToggle />
             <button
               type="button"
@@ -202,6 +205,25 @@ const {
 } = useAdminOrgContext();
 
 const exitingImpersonation = ref(false);
+
+/** Real reachability of the backend, not a decorative uptime figure. */
+const apiHealth = ref<"checking" | "ok" | "down">("checking");
+async function checkApiHealth() {
+  try {
+    const res = await $fetch<{ status?: string }>(`${apiBase}/health`, { timeout: 8000 });
+    apiHealth.value = res?.status === "ok" ? "ok" : "down";
+  } catch {
+    apiHealth.value = "down";
+  }
+}
+let healthTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  void checkApiHealth();
+  healthTimer = setInterval(() => void checkApiHealth(), 60_000);
+});
+onBeforeUnmount(() => {
+  if (healthTimer) clearInterval(healthTimer);
+});
 
 const navGroups = computed(() =>
   ADMIN_NAV_GROUPS.map((group) => ({

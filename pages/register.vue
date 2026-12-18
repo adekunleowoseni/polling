@@ -499,10 +499,10 @@ const universes = [
 ];
 
 const enclaves = [
-  { id: "ng-lagos", label: "Nigeria (Lagos • West Africa Sovereign)" },
+  { id: "ng-lagos", label: "Nigeria (Lagos)" },
   { id: "lon", label: "United Kingdom (London • eu-west-2)" },
-  { id: "fra", label: "European Union (Frankfurt • GDPR Harbor)" },
-  { id: "us-gov", label: "North America (us-east-1 • SOC-2 Type II)" },
+  { id: "fra", label: "European Union (Frankfurt)" },
+  { id: "us-gov", label: "North America (us-east-1)" },
 ];
 
 const included = [

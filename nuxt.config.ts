@@ -1,4 +1,10 @@
 function normalizeApiBase(raw: string | undefined): string {
+  // A production build without an API address used to fall back to localhost silently: the site
+  // then looked complete but no page could reach the backend. Fail the build instead.
+  const isBuild = process.argv.includes("build") || process.argv.includes("generate");
+  if (isBuild && !raw?.trim() && process.env.ALLOW_LOCAL_API !== "1") {
+    throw new Error("NUXT_PUBLIC_API_BASE is not set. Set it to the backend URL (e.g. https://emobilize-api.getedumatrix.com) before building.");
+  }
   const value = (raw ?? "http://localhost:8000").trim().replace(/\/+$/, "");
   if (!value) return "http://localhost:8000";
   if (/^https?:\/\//i.test(value)) return value;

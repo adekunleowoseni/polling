@@ -347,10 +347,6 @@
             </div>
             <div class="flex flex-col gap-2 text-xs">
               <div class="flex items-center justify-between border-b border-surface-container-low py-1.5">
-                <span class="font-body-md text-on-surface-variant">SOC 2 Type II validation</span>
-                <span class="font-label-caps text-label-caps font-bold text-action-green">Passed</span>
-              </div>
-              <div class="flex items-center justify-between border-b border-surface-container-low py-1.5">
                 <span class="font-body-md text-on-surface-variant">Flagged polling units</span>
                 <span class="font-label-caps text-label-caps font-bold text-primary">{{ flaggedUnits.length }}</span>
               </div>

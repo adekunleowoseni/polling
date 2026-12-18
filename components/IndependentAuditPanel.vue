@@ -222,7 +222,7 @@ function displayName(row: { candidate?: string; name: string }) {
 
 function mediaUrl(path: string | null | undefined, updatedAt?: string | null) {
   if (!path) return "";
-  const base = String(props.apiBase || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const base = String(props.apiBase).replace(/\/+$/, "");
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const bust = updatedAt ? `?t=${encodeURIComponent(String(updatedAt))}` : "";
   return `${base}${normalized}${bust}`;
@@ -361,7 +361,7 @@ const matrixSubtitle = computed(() => {
 });
 
 function auditUrl(path: string, query?: Record<string, string>) {
-  const base = String(props.apiBase || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const base = String(props.apiBase).replace(/\/+$/, "");
   const url = new URL(path, `${base}/`);
   if (query) {
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -524,7 +524,7 @@ function formatStamp(iso: string | null | undefined) {
 
 function photoSrc(unit: AuditUnit | null) {
   if (!unit?.photo_url) return "";
-  const base = String(props.apiBase || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const base = String(props.apiBase).replace(/\/+$/, "");
   return `${base}${unit.photo_url}`;
 }
 

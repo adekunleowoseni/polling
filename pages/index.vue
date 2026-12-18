@@ -128,23 +128,17 @@
           <div class="flex items-center gap-base">
             <span class="inline-flex items-center gap-1 text-action-green">
               <span class="h-2 w-2 animate-pulse rounded-full bg-action-green" />
-              GLOBAL TELEMETRY ACTIVE
+              FIELD MONITORING PLATFORM
             </span>
-            <span class="hidden text-outline-variant sm:inline">|</span>
-            <span class="hidden text-on-navy sm:inline">100,583 actions running across 80+ countries</span>
           </div>
           <div class="flex items-center gap-gutter text-on-primary-container">
             <span class="flex items-center gap-1">
-              <span class="material-symbols-outlined text-[14px] text-action-green">verified</span>
-              SOC 2 Type II
-            </span>
-            <span class="flex items-center gap-1">
-              <span class="material-symbols-outlined text-[14px] text-electric-pink">speed</span>
-              Latency: 114ms
+              <span class="material-symbols-outlined text-[14px] text-action-green">schedule</span>
+              Server-stamped records
             </span>
             <span class="hidden items-center gap-1 md:flex">
-              <span class="material-symbols-outlined text-[14px] text-action-green">lock</span>
-              Sovereign Encryption
+              <span class="material-symbols-outlined text-[14px] text-action-green">link</span>
+              Hash-chained evidence
             </span>
           </div>
         </div>
@@ -186,23 +180,23 @@
 
           <div class="grid w-full max-w-4xl grid-cols-2 gap-4 pb-12 pt-4 md:grid-cols-4 md:gap-8">
             <div class="flex flex-col items-center rounded-xl bg-surface-container-lowest p-4 shadow-sm">
-              <span class="font-display-lg text-headline-md font-extrabold text-primary">1,500+</span>
-              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Movements &amp; Parties</span>
+              <span class="font-display-lg text-headline-md font-extrabold text-primary">Field</span>
+              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Agent app, offline drafts</span>
             </div>
             <div class="flex flex-col items-center rounded-xl bg-surface-container-lowest p-4 shadow-sm">
-              <span class="font-display-lg text-headline-md font-extrabold text-primary">125M+</span>
-              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Doors Knocked</span>
+              <span class="font-display-lg text-headline-md font-extrabold text-primary">Timeline</span>
+              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Every unit, server-stamped</span>
             </div>
             <div class="flex flex-col items-center rounded-xl bg-surface-container-lowest p-4 shadow-sm">
               <span class="flex items-center gap-1 font-display-lg text-headline-md font-extrabold text-action-green">
-                <span class="material-symbols-outlined text-[26px] text-action-green">verified</span>
-                SOC 2
+                <span class="material-symbols-outlined text-[26px] text-action-green">link</span>
+                Evidence
               </span>
-              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Type II Certified</span>
+              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Hash-ledgered EC8A sheets</span>
             </div>
             <div class="flex flex-col items-center rounded-xl bg-surface-container-lowest p-4 shadow-sm">
-              <span class="font-display-lg text-headline-md font-extrabold text-primary">99.99%</span>
-              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Field Uptime</span>
+              <span class="font-display-lg text-headline-md font-extrabold text-primary">Alerts</span>
+              <span class="mt-1 font-label-caps text-label-caps uppercase text-on-surface-variant">Routed to security &amp; legal desks</span>
             </div>
           </div>
 
@@ -433,7 +427,6 @@
                     <span class="material-symbols-outlined text-[18px]">verified</span>
                     e-mobilize Infrastructure
                   </span>
-                  <span class="rounded-full bg-tertiary-container px-2.5 py-1 font-label-caps text-[11px] font-bold text-action-green">SOC 2 Type II Sovereign</span>
                 </div>
                 <h3 class="mb-4 font-headline-md text-2xl font-bold text-pure-white">Unified relational core, offline-first mobile, zero data leakage</h3>
                 <div class="mt-6 space-y-6">
@@ -552,29 +545,29 @@
                 </div>
                 <h3 class="mb-3 font-headline-md text-2xl font-bold text-primary">Enterprise Security &amp; Sovereign Data</h3>
                 <p class="mb-6 font-body-md text-on-surface-variant">
-                  Your supporter data is your movement's most vital strategic asset. We guarantee absolute organizational ownership with no cross-tenant exposure and full SOC 2 Type II assurance.
+                  Your supporter data is your movement's most vital strategic asset. Each campaign works in its own workspace, every admin and agent action is scoped by role, and field evidence is hashed into a tamper-evident ledger.
                 </p>
                 <div class="mb-4 space-y-3 rounded-xl bg-surface-container-low p-4">
                   <div class="flex items-center justify-between text-xs">
                     <span class="flex items-center gap-1.5 font-semibold text-primary">
-                      <span class="material-symbols-outlined text-[18px] text-action-green">verified_user</span>
-                      SOC 2 Type II Certified
+                      <span class="material-symbols-outlined text-[18px] text-action-green">workspaces</span>
+                      Workspace-scoped data
                     </span>
-                    <span class="font-label-caps text-[11px] font-bold text-action-green">ANNUAL AUDIT PASSED</span>
+                    <span class="font-label-caps text-[11px] font-bold text-action-green">PER CAMPAIGN</span>
                   </div>
                   <div class="flex items-center justify-between text-xs">
                     <span class="flex items-center gap-1.5 font-semibold text-primary">
-                      <span class="material-symbols-outlined text-[18px] text-action-green">key</span>
-                      AES-256 &amp; TLS 1.3 End-to-End
+                      <span class="material-symbols-outlined text-[18px] text-action-green">link</span>
+                      SHA-256 evidence ledger
                     </span>
-                    <span class="font-label-caps text-[11px] text-on-surface-variant">Hardware Enclaves</span>
+                    <span class="font-label-caps text-[11px] text-on-surface-variant">Publicly verifiable</span>
                   </div>
                   <div class="flex items-center justify-between text-xs">
                     <span class="flex items-center gap-1.5 font-semibold text-primary">
-                      <span class="material-symbols-outlined text-[18px] text-action-green">public</span>
-                      GDPR, CCPA &amp; Electoral Code Compliance
+                      <span class="material-symbols-outlined text-[18px] text-action-green">schedule</span>
+                      Server-side timestamps
                     </span>
-                    <span class="font-label-caps text-[11px] text-on-surface-variant">EU/US Storage Options</span>
+                    <span class="font-label-caps text-[11px] text-on-surface-variant">Never the phone's clock</span>
                   </div>
                 </div>
               </div>
@@ -636,24 +629,24 @@
           </div>
           <div class="grid grid-cols-1 gap-6 text-center md:grid-cols-4">
             <div class="rounded-xl bg-surface-container-low/5 p-6 backdrop-blur-md">
-              <div class="font-display-lg text-4xl font-extrabold tracking-tight text-action-green lg:text-5xl">100,583</div>
-              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Active Mobilizations</div>
-              <p class="mt-1 font-body-md text-xs text-on-primary-container">Simultaneously running globally</p>
+              <div class="font-display-lg text-3xl font-extrabold tracking-tight text-action-green lg:text-4xl">One tap</div>
+              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Unit status reporting</div>
+              <p class="mt-1 font-body-md text-xs text-on-primary-container">Arrival to collation, stamped by the server</p>
             </div>
             <div class="rounded-xl bg-surface-container-low/5 p-6 backdrop-blur-md">
-              <div class="font-display-lg text-4xl font-extrabold tracking-tight text-pure-white lg:text-5xl">180,000+</div>
-              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Field Volunteers Deployed</div>
-              <p class="mt-1 font-body-md text-xs text-on-primary-container">Coordinated through native apps</p>
+              <div class="font-display-lg text-3xl font-extrabold tracking-tight text-pure-white lg:text-4xl">BVAS</div>
+              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Present and working, live</div>
+              <p class="mt-1 font-body-md text-xs text-on-primary-container">Totalled by ward, LGA and state</p>
             </div>
             <div class="rounded-xl bg-surface-container-low/5 p-6 backdrop-blur-md">
-              <div class="font-display-lg text-4xl font-extrabold tracking-tight text-pure-white lg:text-5xl">97M+</div>
-              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Outreach Calls Completed</div>
-              <p class="mt-1 font-body-md text-xs text-on-primary-container">High conversion phone banking</p>
+              <div class="font-display-lg text-3xl font-extrabold tracking-tight text-pure-white lg:text-4xl">Rules</div>
+              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Named, documented, routed</div>
+              <p class="mt-1 font-body-md text-xs text-on-primary-container">Security and legal desks act on alerts</p>
             </div>
             <div class="rounded-xl bg-surface-container-low/5 p-6 backdrop-blur-md">
-              <div class="font-display-lg text-4xl font-extrabold tracking-tight text-electric-pink lg:text-5xl">&lt;150ms</div>
-              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Avg Field Sync Latency</div>
-              <p class="mt-1 font-body-md text-xs text-on-primary-container">Edge replication globally</p>
+              <div class="font-display-lg text-3xl font-extrabold tracking-tight text-electric-pink lg:text-4xl">IReV</div>
+              <div class="mt-2 font-button-text text-sm font-semibold text-pure-white">Upload tracking</div>
+              <p class="mt-1 font-body-md text-xs text-on-primary-container">First sighting recorded per unit</p>
             </div>
           </div>
         </div>
@@ -758,10 +751,6 @@
             <p class="mt-base max-w-sm font-body-md text-body-md text-on-primary-container">
               High-performance digital mobilizing infrastructure for civic action, national non-profits, and grassroots campaigns worldwide.
             </p>
-            <div class="mt-base flex items-center gap-base">
-              <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-action-green" />
-              <span class="font-label-caps text-label-caps uppercase text-action-green">All Systems Operational · 99.99% Uptime</span>
-            </div>
           </div>
           <div class="flex flex-col gap-base">
             <span class="font-label-caps text-label-caps uppercase tracking-wider text-pure-white">Platform Ecosystem</span>
@@ -776,8 +765,6 @@
           <div class="flex flex-col gap-base">
             <span class="font-label-caps text-label-caps uppercase tracking-wider text-pure-white">Trust &amp; Governance</span>
             <nav class="flex flex-col gap-base">
-              <a href="#infrastructure" class="font-body-md text-body-md text-on-primary-container transition-colors hover:text-pure-white">SOC-2 Type II Certified</a>
-              <a href="#infrastructure" class="font-body-md text-body-md text-on-primary-container transition-colors hover:text-pure-white">GDPR &amp; CCPA Compliance</a>
               <NuxtLink to="/independent-audit" class="font-body-md text-body-md text-on-primary-container transition-colors hover:text-pure-white">Independent Audit</NuxtLink>
               <NuxtLink to="/verify" class="font-body-md text-body-md text-on-primary-container transition-colors hover:text-pure-white">Verify Evidence</NuxtLink>
             </nav>
@@ -795,12 +782,8 @@
         <div class="flex flex-col items-center justify-between gap-base pt-gutter font-label-caps text-label-caps text-on-primary-container md:flex-row">
           <div class="flex items-center gap-gutter">
             <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-2.5 py-1 text-pure-white">
-              <span class="material-symbols-outlined text-[14px] text-action-green">verified_user</span>
-              SOC-2 Type II
-            </span>
-            <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-2.5 py-1 text-pure-white">
-              <span class="material-symbols-outlined text-[14px] text-action-green">lock</span>
-              GDPR Compliant
+              <span class="material-symbols-outlined text-[14px] text-action-green">link</span>
+              Tamper-evident evidence ledger
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-gutter">
@@ -866,7 +849,7 @@ const modernItems = [
   {
     icon: "security",
     title: "Strict Data Sovereignty & RBAC Protocols",
-    body: "Full regional isolation (EU / US enclaves), granular field-level permissioning, tamper-evident audit trails, and certified SOC-2 Type II posture.",
+    body: "Workspace isolation per campaign, role-based permissions, server-stamped timelines and tamper-evident audit trails.",
   },
   {
     icon: "bolt",

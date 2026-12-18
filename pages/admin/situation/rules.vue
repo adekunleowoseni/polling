@@ -6,6 +6,57 @@ definePageMeta({ layout: "admin" });
 const route = useRoute();
 const { requireAdmin } = useAdminAuth();
 const { loadRules, updateRule, loadConfig, saveConfig } = useSituation();
+const { apiBase, authHeaders } = useAdminAuth();
+
+type Safeguards = {
+  agent_self_registration: boolean;
+  face_detection_enabled: boolean;
+  voter_packages_enabled: boolean;
+  election_label: string;
+};
+const safeguards = ref<Safeguards | null>(null);
+const labelDraft = ref("");
+const safeguardMessage = ref("");
+const SAFEGUARD_ROWS: { key: keyof Omit<Safeguards, "election_label">; title: string; off: string; on: string }[] = [
+  {
+    key: "agent_self_registration",
+    title: "Public agent sign-up",
+    off: "Closed. Agent accounts come only from admins and bulk import.",
+    on: "Open. Anyone can create an agent account from the web or the app.",
+  },
+  {
+    key: "face_detection_enabled",
+    title: "Face detection on unit video",
+    off: "Off. Video is streamed and recorded; no faces are detected, compared or stored. The votes-versus-people check uses the agent's accredited count.",
+    on: "On. Faces in unit video are detected and compared to count unique people. Needs a lawful basis, impact assessment and retention schedule under the NDPA 2023.",
+  },
+  {
+    key: "voter_packages_enabled",
+    title: "Packages for voters",
+    off: "Off. Packages can only be published to members; voters cannot see or claim them.",
+    on: "On. Packages can target voters by polling unit. Only switch on after party legal counsel has approved it.",
+  },
+];
+
+async function loadSafeguards() {
+  try {
+    safeguards.value = await $fetch<Safeguards>(`${apiBase}/admin/settings`, { headers: authHeaders() });
+    labelDraft.value = safeguards.value.election_label;
+  } catch {
+    safeguards.value = null; // not a campaign-wide admin
+  }
+}
+
+async function saveSafeguard(patch: Partial<Safeguards>) {
+  safeguardMessage.value = "";
+  try {
+    safeguards.value = await $fetch<Safeguards>(`${apiBase}/admin/settings`, { method: "PATCH", headers: authHeaders(), body: patch });
+    labelDraft.value = safeguards.value.election_label;
+    safeguardMessage.value = "Saved.";
+  } catch (e) {
+    safeguardMessage.value = errorText(e, "Could not save.");
+  }
+}
 const { activeTab, setTab } = useAdminShell();
 
 const rules = ref<Rule[]>([]);
@@ -88,6 +139,7 @@ onMounted(() => {
   if (!requireAdmin(route.fullPath)) return;
   activeTab.value = "votes";
   void refresh();
+  void loadSafeguards();
 });
 
 useHead({ title: "Situation rule set" });
@@ -133,6 +185,42 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
         <span v-if="dayMessage" class="mt-1 block font-semibold text-on-surface" role="status">{{ dayMessage }}</span>
       </p>
     </div>
+
+    <section v-if="safeguards" :class="card" class="overflow-hidden">
+      <div class="border-b border-outline-variant/30 px-5 py-3">
+        <h2 class="font-headline-md text-base font-bold text-primary">Campaign safeguards</h2>
+        <p class="text-xs text-outline">Switched off by default after the independent audit. Change them only with the campaign's legal team.</p>
+      </div>
+      <ul class="divide-y divide-outline-variant/20">
+        <li v-for="row in SAFEGUARD_ROWS" :key="row.key" class="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold text-on-surface">{{ row.title }}</p>
+            <p class="mt-0.5 text-xs" :class="safeguards[row.key] ? 'text-amber-700 dark:text-amber-300' : 'text-outline'">
+              {{ safeguards[row.key] ? row.on : row.off }}
+            </p>
+          </div>
+          <label class="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" class="h-4 w-4" :checked="safeguards[row.key]" @change="saveSafeguard({ [row.key]: ($event.target as HTMLInputElement).checked })" />
+            On
+          </label>
+        </li>
+        <li class="flex flex-wrap items-end gap-3 px-5 py-4">
+          <label class="flex flex-col gap-1">
+            <span :class="capsLabel">Election name on public pages</span>
+            <input v-model="labelDraft" type="text" maxlength="80" class="ui-input h-10 w-72" />
+          </label>
+          <button
+            type="button"
+            class="h-10 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white disabled:opacity-60"
+            :disabled="!labelDraft.trim() || labelDraft.trim() === safeguards.election_label"
+            @click="saveSafeguard({ election_label: labelDraft.trim() })"
+          >
+            Save
+          </button>
+          <p v-if="safeguardMessage" class="h-10 text-xs leading-10 text-on-surface" role="status">{{ safeguardMessage }}</p>
+        </li>
+      </ul>
+    </section>
 
     <div v-if="loading" :class="card" class="space-y-3 p-6" role="status" aria-label="Loading rules">
       <div v-for="n in 6" :key="n" class="h-12 animate-pulse rounded-lg bg-surface-container-high" />

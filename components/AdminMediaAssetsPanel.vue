@@ -227,14 +227,6 @@ function auditImprint() {
         <div
           class="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 font-label-caps text-xs text-deep-navy"
         >
-          <span class="material-symbols-outlined text-[16px] text-action-green" style="font-variation-settings: 'FILL' 1">
-            verified_user
-          </span>
-          SOC-2 Validated
-        </div>
-        <div
-          class="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 font-label-caps text-xs text-deep-navy"
-        >
           <span class="h-2 w-2 animate-pulse rounded-full bg-action-green" />
           Enclave Verified
         </div>

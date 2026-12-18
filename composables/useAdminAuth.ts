@@ -100,6 +100,12 @@ export type AdminOverview = {
 
 const TOKEN_KEY = "lado_admin_token";
 const ADMIN_KEY = "lado_admin";
+/**
+ * "Signed in" marker the server can see (the token itself stays in localStorage), so the
+ * admin-auth route middleware can redirect to /admin/login before an admin page renders.
+ * It is not a credential: every admin API call still needs the token.
+ */
+export const ADMIN_SESSION_COOKIE = "lado_admin_session";
 
 export function useAdminAuth() {
   const config = useRuntimeConfig();
@@ -108,10 +114,17 @@ export function useAdminAuth() {
   const token = useState<string | null>("adminToken", () => null);
   const admin = useState<Admin | null>("admin", () => null);
   const ready = ref(false);
+  const sessionCookie = useCookie<string | null>(ADMIN_SESSION_COOKIE, {
+    path: "/",
+    sameSite: "lax",
+    maxAge: 60 * 60 * 24 * 30,
+    secure: !import.meta.dev,
+  });
 
   function persist(session: { api_token: string; admin: Admin }) {
     token.value = session.api_token;
     admin.value = session.admin;
+    sessionCookie.value = "1";
     if (import.meta.client) {
       localStorage.setItem(TOKEN_KEY, session.api_token);
       localStorage.setItem(ADMIN_KEY, JSON.stringify(session.admin));
@@ -121,6 +134,7 @@ export function useAdminAuth() {
   function clear() {
     token.value = null;
     admin.value = null;
+    sessionCookie.value = null;
     if (import.meta.client) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(ADMIN_KEY);
@@ -131,7 +145,11 @@ export function useAdminAuth() {
     if (!import.meta.client) return;
     const storedToken = localStorage.getItem(TOKEN_KEY);
     const storedAdmin = localStorage.getItem(ADMIN_KEY);
-    if (storedToken) token.value = storedToken;
+    if (storedToken) {
+      token.value = storedToken;
+      // Sessions from before the cookie existed get it now, so the server stops redirecting them.
+      if (!sessionCookie.value) sessionCookie.value = "1";
+    }
     if (storedAdmin) {
       try {
         admin.value = JSON.parse(storedAdmin) as Admin;

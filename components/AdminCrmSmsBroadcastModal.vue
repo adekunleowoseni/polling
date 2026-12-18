@@ -259,7 +259,7 @@ async function runDispatch(sendTest: boolean) {
               </h2>
               <span class="flex items-center gap-1.5 rounded-full border border-action-green/30 bg-action-green/20 px-2.5 py-0.5 font-label-caps text-[11px] font-bold tracking-wide text-action-green">
                 <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-action-green" />
-                10DLC / SOC-2 Compliant Carrier Route
+                Sends through your configured SMS provider
               </span>
             </div>
             <p class="mt-0.5 font-body-md text-xs text-on-primary-container">

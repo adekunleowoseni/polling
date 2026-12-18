@@ -98,7 +98,10 @@
           </button>
         </form>
 
-        <p class="mt-4 text-center text-sm text-on-surface-variant">
+        <p v-if="!selfRegistration && isLogin" class="mt-4 text-center text-sm text-on-surface-variant">
+          New agent? Your campaign admin creates your account. Ask your coordinator for your login.
+        </p>
+        <p v-else class="mt-4 text-center text-sm text-on-surface-variant">
           {{ isLogin ? "New agent?" : "Already registered?" }}
           <button type="button" :class="linkClass" @click="toggleMode">
             {{ isLogin ? "Create an account" : "Sign in instead" }}
@@ -132,6 +135,17 @@ const { login, register } = useAgentAuth();
 const { lgas, wards, loadingLgas, loadingWards, loadLgas, loadWards } = useOgunGeo();
 
 const mode = ref<"login" | "register">("login");
+// Closed unless the campaign turns it on: agent accounts come from admins and bulk import.
+const selfRegistration = ref(false);
+onMounted(async () => {
+  try {
+    const cfg = await $fetch<{ agent_self_registration?: boolean }>(`${useRuntimeConfig().public.apiBase}/public/client-config`);
+    selfRegistration.value = Boolean(cfg.agent_self_registration);
+  } catch {
+    selfRegistration.value = false;
+  }
+  if (!selfRegistration.value) mode.value = "login";
+});
 const name = ref("");
 const email = ref("");
 const password = ref("");

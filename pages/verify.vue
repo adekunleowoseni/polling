@@ -195,8 +195,17 @@ async function lookup() {
       query: { q },
     });
   } catch (e: unknown) {
-    const detail = (e as { data?: { detail?: string } })?.data?.detail;
-    error.value = typeof detail === "string" ? detail : "No matching evidence found.";
+    const err = e as { data?: { detail?: string }; statusCode?: number; status?: number };
+    const status = err?.statusCode ?? err?.status;
+    const detail = err?.data?.detail;
+    if (!status) {
+      // No answer at all: say so, rather than implying the evidence doesn't exist.
+      error.value = "Couldn't reach the evidence server. Check your connection and try again.";
+    } else if (status === 404) {
+      error.value = typeof detail === "string" ? detail : "No matching evidence found.";
+    } else {
+      error.value = typeof detail === "string" ? detail : `The evidence server returned an error (${status}). Try again shortly.`;
+    }
   } finally {
     loading.value = false;
   }
