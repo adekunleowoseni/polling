@@ -157,7 +157,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
       </div>
       <div class="flex flex-wrap items-center gap-2">
       <NuxtLink
-        to="/admin/inspections/alerts"
+        to="/admin/situation/alerts?source=inspection"
         class="inline-flex h-10 items-center gap-2 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white hover:opacity-90"
       >
         <span class="material-symbols-outlined text-[18px]">notification_important</span>

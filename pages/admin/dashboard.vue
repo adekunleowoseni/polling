@@ -824,6 +824,25 @@
       />
 
       <NuxtLink
+        to="/admin/situation"
+        class="flex items-center justify-between gap-4 rounded-2xl bg-surface-container-lowest px-5 py-4 shadow-sm transition hover:bg-surface-container-low"
+      >
+        <div class="flex items-center gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-deep-navy/5 text-primary">
+            <span class="material-symbols-outlined text-[20px]">monitor_heart</span>
+          </span>
+          <div>
+            <h2 class="font-headline-md text-lg font-bold text-primary">Election day situation room</h2>
+            <p class="text-xs text-outline">
+              Every unit's status through the day, BVAS present and working by ward, LGA and state, desk alerts from the
+              rule set, and the trip to the ward collation centre.
+            </p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-outline">chevron_right</span>
+      </NuxtLink>
+
+      <NuxtLink
         to="/admin/inspections"
         class="flex items-center justify-between gap-4 rounded-2xl bg-surface-container-lowest px-5 py-4 shadow-sm transition hover:bg-surface-container-low"
       >
