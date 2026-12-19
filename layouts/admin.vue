@@ -69,6 +69,19 @@
               </button>
             </div>
           </div>
+          <div v-if="canAccessTab('votes')" class="flex flex-col gap-1">
+            <p class="px-3 pt-2 font-label-caps text-[10px] font-semibold uppercase tracking-wider text-on-primary-container">Election day</p>
+            <NuxtLink
+              v-for="link in electionDayLinks"
+              :key="link.to"
+              :to="link.to"
+              class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors"
+              :class="route.path === link.to ? 'bg-surface-container-lowest/10 font-bold text-pure-white' : 'text-on-primary-container hover:bg-surface-container-lowest/5 hover:text-pure-white'"
+            >
+              <span class="material-symbols-outlined text-[20px]">{{ link.icon }}</span>
+              <span class="text-left leading-snug">{{ link.label }}</span>
+            </NuxtLink>
+          </div>
           <AdminFieldTeamSidebar v-if="canAccessTab('hierarchy')" />
         </nav>
       </div>
@@ -187,6 +200,7 @@
 import { ADMIN_NAV, ADMIN_NAV_GROUPS, type AdminTabId } from "~/composables/useAdminShell";
 
 const router = useRouter();
+const route = useRoute();
 const { admin, canAccessTab, clear, isSuperAdmin, isImpersonating, authHeaders, apiBase, persistSession, refreshMe } =
   useAdminAuth();
 const {
@@ -205,6 +219,14 @@ const {
 } = useAdminOrgContext();
 
 const exitingImpersonation = ref(false);
+
+/** Field reports from agents: easy to find, not only via the Vote Results tab. */
+const electionDayLinks = [
+  { to: "/admin/situation", label: "Unit status", icon: "monitor_heart" },
+  { to: "/admin/situation/alerts", label: "Desk alerts", icon: "notification_important" },
+  { to: "/admin/inspections", label: "Material inspections", icon: "inventory" },
+  { to: "/admin/situation/rules", label: "Rule set", icon: "rule" },
+];
 
 /** Real reachability of the backend, not a decorative uptime figure. */
 const apiHealth = ref<"checking" | "ok" | "down">("checking");
