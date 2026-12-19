@@ -91,7 +91,7 @@
         <div class="flex flex-col justify-between overflow-hidden rounded-xl bg-surface-container-lowest p-5 shadow-sm">
           <div class="flex items-start justify-between">
             <div>
-              <p class="font-label-caps text-label-caps font-semibold uppercase tracking-wider text-outline">Field agents deployed</p>
+              <p class="font-label-caps text-label-caps font-semibold uppercase tracking-wider text-outline">Agents deployed</p>
               <h2 class="mt-1 font-headline-md text-3xl font-extrabold tracking-tight text-primary">{{ formatStat(commandAgents) }}</h2>
             </div>
             <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/5 text-primary">
@@ -499,9 +499,9 @@
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p class="font-label-caps text-label-caps uppercase tracking-wider text-action-green">Agent onboarding</p>
-              <h2 class="mt-1 text-xl font-bold">Onboard a field agent</h2>
+              <h2 class="mt-1 text-xl font-bold">Onboard an agent</h2>
               <p class="mt-1 max-w-2xl text-sm text-on-navy">
-                Create accounts with ranks: LGA Coordinator, Ward Coordinator, polling unit agent, or field agent.
+                Create accounts with ranks: LGA Coordinator, Ward Coordinator, Supervisor or Polling unit agent.
               </p>
             </div>
             <span class="material-symbols-outlined text-3xl text-electric-pink">person_add</span>
@@ -525,8 +525,8 @@
             <select v-model="onboardingForm.rank" required class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30">
               <option value="lga_supervisor">LGA Coordinator</option>
               <option value="ward_supervisor">Ward Coordinator</option>
+              <option value="supervisor">Supervisor</option>
               <option value="polling_unit_agent">Polling unit agent</option>
-              <option value="field_agent">Field agent</option>
             </select>
           </label>
           <label class="flex flex-col gap-1.5 text-sm font-medium text-primary">
@@ -648,7 +648,7 @@
       <div class="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 px-5 py-4">
           <div>
-            <h2 class="font-semibold text-primary">Field agent accounts</h2>
+            <h2 class="font-semibold text-primary">Agent accounts</h2>
             <p class="text-xs text-outline">
               {{ filteredAgents.length }} of {{ scopedAgents.length }} agent(s)
               <span v-if="stateScopeFilter !== 'all'"> · {{ stateScopeFilter }}</span>
@@ -1264,6 +1264,7 @@ const canOnboardAgents = computed(() => {
 function rankLabel(rank?: string | null) {
   if (rank === "lga_supervisor") return "LGA Coordinator";
   if (rank === "ward_supervisor") return "Ward Coordinator";
+  if (rank === "supervisor") return "Supervisor";
   if (rank === "polling_unit_agent") return "Polling unit agent";
   return "Field agent";
 }
@@ -1665,7 +1666,7 @@ const pageTitle = computed(() => {
       : "Global mission operations";
   }
   if (activeTab.value === "agents") return "Voter & supporter directory";
-  if (activeTab.value === "field-agents") return "Field agent accounts & onboarding";
+  if (activeTab.value === "field-agents") return "Agent accounts & onboarding";
   if (activeTab.value === "recordings") return "Field Canvassing & Turf Command";
   if (activeTab.value === "sms-analytics") return "SMS Delivery & Response Analytics";
   if (activeTab.value === "disbursements") return "Fundraising";

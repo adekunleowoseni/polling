@@ -26,7 +26,7 @@ export const ADMIN_NAV_GROUPS = [
     label: "Supporter CRM",
     items: [
       { id: "agents", label: "Voter Directory", icon: "groups" },
-      { id: "field-agents", label: "Field Agents", icon: "badge" },
+      { id: "field-agents", label: "Agents", icon: "badge" },
       { id: "sms-analytics", label: "SMS Delivery Analytics", icon: "cell_tower" },
       { id: "inbox", label: "Inbox", icon: "inbox" },
     ],

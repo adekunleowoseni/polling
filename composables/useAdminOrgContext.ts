@@ -60,7 +60,7 @@ export function useAdminOrgContext() {
         if (saved && rows.some((r) => r.id === saved)) {
           selectedOrgId.value = saved;
         } else if (rows.length) {
-          // Prefer Ogun governorship workspace as default.
+          // Prefer the Ogun State Election workspace as default.
           const ogun =
             rows.find((r) => /ogun/i.test(r.slug) || /ogun/i.test(r.name) || /ogun/i.test(r.jurisdiction)) ||
             rows[rows.length - 1];

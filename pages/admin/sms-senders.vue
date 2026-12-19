@@ -64,6 +64,13 @@ const statusFilter = ref("pending");
 const editingOrg = ref<string | null>(null);
 const orgEdit = reactive({ corporate: "", promotional: "" });
 
+/** Kinds the organization can still ask for: one already approved is not offered again. */
+const requestableKinds = computed(() =>
+  (["corporate", "promotional"] as const).filter((k) => !(k === "corporate" ? mine.value?.corporate_sender_id : mine.value?.promotional_sender_id)),
+);
+watch(requestableKinds, (kinds) => {
+  if (kinds.length && !kinds.includes(kind.value)) kind.value = kinds[0];
+});
 const pendingKinds = computed(() => new Set((mine.value?.requests || []).filter((r) => r.status === "pending").map((r) => r.kind)));
 const senderOk = computed(() => /^[A-Za-z0-9][A-Za-z0-9 .&-]{1,10}$/.test(form.sender_id.trim()));
 
@@ -269,11 +276,11 @@ const input = "ui-input h-10 w-full";
         The platform currently sends SMS through {{ mine.provider }}; your own sender IDs apply when it sends through KudiSMS.
       </p>
 
-      <div v-if="isOrgManager" :class="card">
+      <div v-if="isOrgManager && requestableKinds.length" :class="card">
         <h2 class="font-button-text text-lg font-bold text-primary">Request a sender ID</h2>
-        <div class="mt-3 inline-flex rounded-xl bg-surface-container p-1 text-sm" role="tablist">
+        <div v-if="requestableKinds.length > 1" class="mt-3 inline-flex rounded-xl bg-surface-container p-1 text-sm" role="tablist">
           <button
-            v-for="k in (['corporate', 'promotional'] as const)"
+            v-for="k in requestableKinds"
             :key="k"
             type="button"
             role="tab"
@@ -285,6 +292,7 @@ const input = "ui-input h-10 w-full";
             {{ k }}
           </button>
         </div>
+        <p v-else class="mt-1 text-sm capitalize text-outline">{{ kind }} sender ID</p>
         <p v-if="pendingKinds.has(kind)" class="mt-3 text-sm text-outline">You already have a {{ kind }} request under review — see below.</p>
         <form v-else :key="formKey" class="mt-4 grid gap-3 sm:grid-cols-2" @submit.prevent="submitRequest">
           <label class="flex flex-col gap-1">

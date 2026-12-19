@@ -420,8 +420,9 @@ const STATE_OPTIONS = [{ value: "Ogun State", label: "Ogun State", code: "ogun" 
 const RANK_OPTIONS = [
   { value: "lga_supervisor", label: "LGA Coordinator", hint: "Leads the ward coordinators in one LGA" },
   { value: "ward_supervisor", label: "Ward Coordinator", hint: "Leads the agents in one ward" },
+  { value: "supervisor", label: "Supervisor", hint: "Oversees polling unit agents in one ward" },
   { value: "polling_unit_agent", label: "Polling unit agent", hint: "Holds voters at a polling unit" },
-  { value: "field_agent", label: "Field agent", hint: "Canvasses; does not hold voters" },
+  { value: "field_agent", label: "Field agent (old)", hint: "Older rank — switch to Polling unit agent" },
 ] as const;
 
 const props = defineProps<{

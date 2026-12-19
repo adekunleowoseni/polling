@@ -69,13 +69,14 @@ function toggle(node: FieldTeamNode, index: number) {
 function rankIcon(rank: string) {
   if (rank === "lga_supervisor") return "account_balance";
   if (rank === "ward_supervisor") return "holiday_village";
+  if (rank === "supervisor") return "supervisor_account";
   if (rank.startsWith("unassigned")) return "help_center";
   return "directions_walk";
 }
 
 function rankTone(rank: string) {
   if (rank === "lga_supervisor") return "bg-deep-navy text-pure-white";
-  if (rank === "ward_supervisor") return "bg-secondary/15 text-secondary";
+  if (rank === "ward_supervisor" || rank === "supervisor") return "bg-secondary/15 text-secondary";
   if (rank.startsWith("unassigned")) return "bg-error-container text-error";
   return "bg-action-green/20 text-on-tertiary-fixed";
 }
