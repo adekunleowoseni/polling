@@ -36,9 +36,10 @@ export type IntegrationCredentials = {
   sendchamp_api_key_masked: string | null;
   sendchamp_sender_id: string | null;
   kudisms_configured: boolean;
-  kudisms_username: string | null;
-  kudisms_password_configured: boolean;
+  kudisms_token_masked: string | null;
+  kudisms_token_configured: boolean;
   kudisms_sender_id: string | null;
+  kudisms_corporate_sender_id: string | null;
   sms_configured: boolean;
   email_preferred_provider: string;
   resend_configured: boolean;
@@ -108,9 +109,9 @@ const appleServiceId = ref("");
 const smsPreferredProvider = ref("sendchamp");
 const sendchampApiKey = ref("");
 const sendchampSenderId = ref("");
-const kudismsUsername = ref("");
-const kudismsPassword = ref("");
+const kudismsToken = ref("");
 const kudismsSenderId = ref("");
+const kudismsCorporateSenderId = ref("");
 
 // Email
 const emailPreferredProvider = ref("resend");
@@ -156,8 +157,8 @@ async function refresh() {
     appleServiceId.value = creds.value.apple_oauth_service_id ?? "";
     smsPreferredProvider.value = creds.value.sms_preferred_provider || "sendchamp";
     sendchampSenderId.value = creds.value.sendchamp_sender_id ?? "";
-    kudismsUsername.value = creds.value.kudisms_username ?? "";
     kudismsSenderId.value = creds.value.kudisms_sender_id ?? "";
+    kudismsCorporateSenderId.value = creds.value.kudisms_corporate_sender_id ?? "";
     emailPreferredProvider.value = creds.value.email_preferred_provider || "resend";
     resendFromEmail.value = creds.value.resend_from_email ?? "";
     resendFromName.value = creds.value.resend_from_name ?? "";
@@ -225,11 +226,11 @@ function patchFor(section: Section): Record<string, string | boolean | number> {
     const patch: Record<string, string> = {
       sms_preferred_provider: smsPreferredProvider.value.trim() || "sendchamp",
       sendchamp_sender_id: sendchampSenderId.value.trim(),
-      kudisms_username: kudismsUsername.value.trim(),
       kudisms_sender_id: kudismsSenderId.value.trim(),
+      kudisms_corporate_sender_id: kudismsCorporateSenderId.value.trim(),
     };
     if (sendchampApiKey.value.trim()) patch.sendchamp_api_key = sendchampApiKey.value.trim();
-    if (kudismsPassword.value.trim()) patch.kudisms_password = kudismsPassword.value.trim();
+    if (kudismsToken.value.trim()) patch.kudisms_token = kudismsToken.value.trim();
     return patch;
   }
   if (section === "email") {
@@ -274,7 +275,7 @@ function clearSecrets(section: Section) {
     googleClientSecret.value = "";
   } else if (section === "sms") {
     sendchampApiKey.value = "";
-    kudismsPassword.value = "";
+    kudismsToken.value = "";
   } else if (section === "email") {
     resendApiKey.value = "";
     mailchimpApiKey.value = "";
@@ -451,34 +452,44 @@ const tabs = computed(() => {
           </div>
           <div class="grid gap-3 md:grid-cols-3">
             <div class="space-y-1">
-              <p class="font-label-caps text-[10px] uppercase text-outline">KudiSMS username</p>
-              <input
-                v-model="kudismsUsername"
-                type="text"
-                class="w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface outline-none"
-              />
-            </div>
-            <div class="space-y-1">
               <p class="font-label-caps text-[10px] uppercase text-outline">
-                KudiSMS password ({{ creds?.kudisms_password_configured ? "set" : "not set" }})
+                KudiSMS API token ({{ creds?.kudisms_token_masked || "not set" }})
               </p>
               <input
-                v-model="kudismsPassword"
+                v-model="kudismsToken"
                 type="password"
+                autocomplete="off"
                 placeholder="Leave blank to keep existing"
                 class="w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface outline-none"
               />
             </div>
             <div class="space-y-1">
-              <p class="font-label-caps text-[10px] uppercase text-outline">KudiSMS sender ID</p>
+              <p class="font-label-caps text-[10px] uppercase text-outline">Promotional sender ID (bulk SMS)</p>
               <input
                 v-model="kudismsSenderId"
                 type="text"
-                placeholder="e.g. LADO"
+                maxlength="11"
+                placeholder="Approved promotional ID"
+                class="w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface outline-none"
+              />
+            </div>
+            <div class="space-y-1">
+              <p class="font-label-caps text-[10px] uppercase text-outline">Corporate sender ID (alerts)</p>
+              <input
+                v-model="kudismsCorporateSenderId"
+                type="text"
+                maxlength="11"
+                placeholder="Approved corporate ID"
                 class="w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface outline-none"
               />
             </div>
           </div>
+          <p class="text-[11px] text-outline">
+            KudiSMS only accepts an approved <span class="font-semibold">promotional</span> sender ID for bulk messages to
+            members and voters (sent 100 numbers per request; numbers on DND are refunded and won't receive them). Situation
+            alerts to coordinators go one at a time through the <span class="font-semibold">corporate</span> route with the
+            corporate sender ID, or the promotional one if no corporate ID is set. Find the token in your KudiSMS dashboard.
+          </p>
           <div class="flex justify-end pt-1">
             <button
               type="button"
