@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { apiError, type GeoLga, type WardUnits } from "~/composables/useFieldOps";
+import { apiError, DISTRICT_LABELS, type DistrictKind, type GeoDistrict, type GeoLga, type WardUnits } from "~/composables/useFieldOps";
 
 definePageMeta({ layout: "admin" });
 
@@ -27,6 +27,7 @@ const showRemoved = ref(false);
 // Election districts of the LGA being edited.
 const districts = reactive({ lga: "", senatorial: "", federal: "", seats: "" });
 function editDistricts(l: GeoLga) {
+  if (!districtList.value) void loadDistricts();
   districts.lga = l.name;
   districts.senatorial = l.senatorial_district || "";
   districts.federal = l.federal_constituency || "";
@@ -41,6 +42,43 @@ function saveDistricts() {
     if (!error.value) districts.lga = "";
   });
 }
+// Election districts: each senatorial district / constituency with its LGAs, renamable everywhere.
+const districtList = ref<Record<DistrictKind, GeoDistrict[]> | null>(null);
+const districtKind = ref<DistrictKind>("senatorial_district");
+const showDistricts = ref(false);
+async function loadDistricts() {
+  try {
+    districtList.value = await ops.loadDistricts();
+  } catch (e) {
+    error.value = apiError(e, "Could not load the election districts.");
+  }
+}
+async function renameDistrict(name: string) {
+  const label = DISTRICT_LABELS[districtKind.value].replace(/s$/, "").toLowerCase();
+  const next = prompt(`New name for the ${label} "${name}"`, name)?.trim();
+  if (!next || next === name) return;
+  error.value = "";
+  busy.value = true;
+  try {
+    districtList.value = await ops.renameDistrict(districtKind.value, name, next);
+    lgas.value = await ops.loadGeo();
+    message.value = `Renamed to ${next}. LGAs, wards and results already sent follow the new name.`;
+  } catch (e) {
+    error.value = apiError(e, "Could not rename.");
+  } finally {
+    busy.value = false;
+  }
+}
+function openLga(name: string) {
+  open.value = name;
+  search.value = "";
+  const l = lgas.value.find((x) => x.name === name);
+  if (l) editDistricts(l);
+}
+watch(lgas, () => {
+  if (showDistricts.value) void loadDistricts();
+});
+
 function setSeat(l: GeoLga, ward: string, seat: string) {
   void run(() => ops.setWardSeat(l.name, ward, seat || null), seat ? `${ward} votes in ${seat}.` : `${ward} has no seat set.`);
 }
@@ -218,6 +256,48 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
         </form>
         <label class="flex min-w-[12rem] flex-col gap-1"><span :class="capsLabel">Find</span><input v-model="search" type="search" class="ui-input h-10" placeholder="LGA or ward" /></label>
       </div>
+      <div :class="card" class="p-4">
+        <button type="button" class="flex w-full items-center justify-between text-left" :aria-expanded="showDistricts" @click="showDistricts = !showDistricts; showDistricts && !districtList && loadDistricts()">
+          <span>
+            <span class="font-semibold text-on-surface">Election districts</span>
+            <span class="ml-2 text-xs text-outline">Senatorial districts, federal constituencies and House of Assembly seats</span>
+          </span>
+          <span class="material-symbols-outlined text-outline">{{ showDistricts ? "expand_less" : "expand_more" }}</span>
+        </button>
+        <div v-if="showDistricts" class="mt-3">
+          <div class="flex flex-wrap gap-2" role="tablist">
+            <button
+              v-for="(label, k) in DISTRICT_LABELS"
+              :key="k"
+              type="button"
+              role="tab"
+              :aria-selected="districtKind === k"
+              class="rounded-full px-3 py-1.5 text-xs font-semibold"
+              :class="districtKind === k ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface'"
+              @click="districtKind = k"
+            >
+              {{ label }} ({{ districtList?.[k]?.length ?? "…" }})
+            </button>
+          </div>
+          <p class="mt-2 text-xs text-outline">
+            Rename a district here (LGAs, wards and results already sent follow). To move an LGA to another district or create a new one,
+            click the LGA and type the district's name under <em>Edit districts</em>.
+          </p>
+          <ul v-if="districtList" class="mt-3 divide-y divide-outline-variant/20 text-sm">
+            <li v-for="d in districtList[districtKind]" :key="d.name" class="flex flex-wrap items-center gap-2 py-2">
+              <span class="min-w-[12rem] font-semibold">{{ d.name }}</span>
+              <span class="flex flex-1 flex-wrap gap-1">
+                <button v-for="lga in d.lgas" :key="lga" type="button" class="rounded-full bg-surface-container px-2 py-0.5 text-xs hover:underline" @click="openLga(lga)">{{ lga }}</button>
+                <button v-for="w in d.wards" :key="`${w.lga}|${w.ward}`" type="button" class="rounded-full border border-outline-variant px-2 py-0.5 text-xs hover:underline" @click="openLga(w.lga)">{{ w.ward }} ({{ w.lga }})</button>
+                <span v-if="!d.lgas.length && !d.wards.length" class="text-xs text-outline">No LGA or ward yet</span>
+              </span>
+              <button type="button" :class="iconBtn" :disabled="busy" :aria-label="`Rename ${d.name}`" @click="renameDistrict(d.name)"><span class="material-symbols-outlined text-[16px]">edit</span></button>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <datalist id="senatorial-names"><option v-for="d in districtList?.senatorial_district || []" :key="d.name" :value="d.name" /></datalist>
+      <datalist id="federal-names"><option v-for="d in districtList?.federal_constituency || []" :key="d.name" :value="d.name" /></datalist>
       <p v-if="unassignedTotal" class="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
         {{ unassignedTotal }} ward(s) in LGAs with two House of Assembly seats don't have their seat yet. Their House of Assembly
         results show as "Not assigned" until you pick the seat (open the LGA).
@@ -259,8 +339,8 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
                 <button v-if="districts.lga !== l.name" type="button" class="rounded-lg bg-surface-container px-3 py-1.5 text-xs font-semibold text-primary" :disabled="busy" @click="editDistricts(l)">Edit districts</button>
               </div>
               <form v-if="districts.lga === l.name" class="mt-3 grid gap-2 sm:grid-cols-3" @submit.prevent="saveDistricts">
-                <label class="flex flex-col gap-1"><span :class="capsLabel">Senatorial district</span><input v-model="districts.senatorial" type="text" maxlength="80" class="ui-input h-9" placeholder="e.g. Ogun Central" /></label>
-                <label class="flex flex-col gap-1"><span :class="capsLabel">Federal constituency</span><input v-model="districts.federal" type="text" maxlength="120" class="ui-input h-9" placeholder="e.g. Ifo/Ewekoro" /></label>
+                <label class="flex flex-col gap-1"><span :class="capsLabel">Senatorial district</span><input v-model="districts.senatorial" type="text" maxlength="80" class="ui-input h-9" list="senatorial-names" placeholder="e.g. Ogun Central" /></label>
+                <label class="flex flex-col gap-1"><span :class="capsLabel">Federal constituency</span><input v-model="districts.federal" type="text" maxlength="120" class="ui-input h-9" list="federal-names" placeholder="e.g. Ifo/Ewekoro" /></label>
                 <label class="flex flex-col gap-1"><span :class="capsLabel">Assembly seat(s), comma-separated</span><input v-model="districts.seats" type="text" maxlength="200" class="ui-input h-9" placeholder="e.g. Ifo I, Ifo II" /></label>
                 <div class="flex justify-end gap-2 sm:col-span-3">
                   <button type="button" class="h-9 rounded-lg bg-surface-container px-3 text-xs font-semibold" @click="districts.lga = ''">Cancel</button>

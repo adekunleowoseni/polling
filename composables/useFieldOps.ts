@@ -27,6 +27,10 @@ export type ElectionDay = {
   contests: Contest[];
   scope: "organization" | "platform";
   editable: boolean;
+  /** What agents see: auto (on the day only), show (now), hidden; and days results stay open after. */
+  agent_visibility: "auto" | "show" | "hidden";
+  results_days: number;
+  visibility_overridden: boolean;
 };
 
 export type AttendanceRow = {
@@ -123,6 +127,14 @@ export type GeoLga = {
   wards: GeoWard[];
 };
 
+export type DistrictKind = "senatorial_district" | "federal_constituency" | "state_constituency";
+export type GeoDistrict = { name: string; lgas: string[]; wards: { lga: string; ward: string }[] };
+export const DISTRICT_LABELS: Record<DistrictKind, string> = {
+  senatorial_district: "Senatorial districts",
+  federal_constituency: "Federal constituencies",
+  state_constituency: "House of Assembly seats",
+};
+
 export type GeoUnit = { code: string; name: string; source: "catalog" | "placeholder" | "added"; renamed: boolean; registered: number; agents: number };
 export type WardUnits = { lga: string; ward: string; units: GeoUnit[]; removed: GeoUnit[] };
 
@@ -157,9 +169,13 @@ export function useFieldOps() {
   return {
     // Election days
     loadElectionDays: () => call<ElectionDay[]>("/admin/election-days"),
-    addElectionDay: (body: Omit<ElectionDay, "id" | "editable" | "scope" | "contests"> & { scope?: string; contests: string[] }) =>
+    addElectionDay: (
+      body: Omit<ElectionDay, "id" | "editable" | "scope" | "contests" | "agent_visibility" | "results_days" | "visibility_overridden"> & { scope?: string; contests: string[] },
+    ) =>
       call<ElectionDay>("/admin/election-days", { method: "POST", body }),
     updateElectionDay: (id: string, body: Partial<Omit<ElectionDay, "contests">> & { contests?: string[] }) => call<ElectionDay>(`/admin/election-days/${enc(id)}`, { method: "PATCH", body }),
+    setAgentVisibility: (id: string, body: { agent_visibility: string; results_days: number }) =>
+      call<ElectionDay>(`/admin/election-days/${enc(id)}/agents`, { method: "PUT", body }),
     deleteElectionDay: (id: string) => call<void>(`/admin/election-days/${enc(id)}`, { method: "DELETE" }),
     // Attendance
     loadAttendance: (q: { day?: string; status?: string; q?: string }) =>
@@ -172,6 +188,9 @@ export function useFieldOps() {
     resetUnitLocation: (code: string) => call<MapUnitDetail>(`/admin/map/units/${enc(code)}/location`, { method: "DELETE" }),
     // Geography
     loadGeo: () => call<GeoLga[]>("/admin/geo/lgas"),
+    loadDistricts: () => call<Record<DistrictKind, GeoDistrict[]>>("/admin/geo/district-list"),
+    renameDistrict: (kind: DistrictKind, name: string, new_name: string) =>
+      call<Record<DistrictKind, GeoDistrict[]>>("/admin/geo/district-rename", { method: "POST", body: { kind, name, new_name } }),
     setDistricts: (lga: string, body: { senatorial_district?: string; federal_constituency?: string; state_constituencies?: string[] }) =>
       call<GeoLga[]>("/admin/geo/districts", { method: "PATCH", body: { lga, ...body } }),
     setWardSeat: (lga: string, ward: string, state_constituency: string | null) =>

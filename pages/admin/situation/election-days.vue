@@ -4,8 +4,27 @@ import { apiError, CONTESTS, type ElectionDay } from "~/composables/useFieldOps"
 definePageMeta({ layout: "admin" });
 
 const route = useRoute();
-const { requireAdmin, isSuperAdmin } = useAdminAuth();
-const { loadElectionDays, addElectionDay, updateElectionDay, deleteElectionDay } = useFieldOps();
+const { requireAdmin, isSuperAdmin, isOrgManager } = useAdminAuth();
+const { loadElectionDays, addElectionDay, updateElectionDay, deleteElectionDay, setAgentVisibility } = useFieldOps();
+
+const VISIBILITY: Record<string, string> = {
+  auto: "On the day only",
+  show: "Show now",
+  hidden: "Hidden",
+};
+async function saveVisibility(day: ElectionDay, mode: string, resultsDays: number) {
+  error.value = "";
+  busy.value = day.id;
+  try {
+    const updated = await setAgentVisibility(day.id, { agent_visibility: mode, results_days: Math.max(0, Math.min(14, resultsDays || 0)) });
+    days.value = days.value.map((d) => (d.id === day.id ? updated : d));
+    message.value = mode === "show" ? `Agents now see ${day.label || day.date}.` : "Saved.";
+  } catch (e) {
+    error.value = apiError(e, "Could not save.");
+  } finally {
+    busy.value = null;
+  }
+}
 const { activeTab, setTab } = useAdminShell();
 
 const days = ref<ElectionDay[]>([]);
@@ -124,6 +143,11 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
         Platform-wide days apply to every organization. Tick the elections held each day: agents then report each
         election's count, EC8A and collation separately, and results add up by the right district.
       </p>
+      <p class="mt-2 max-w-3xl text-sm text-outline">
+        <strong>What agents see:</strong> by default agents see a day's elections <em>on that day only</em> (and can still send its
+        results for a few days after), so the 6 February elections never appear on 16 January. Choose <em>Show now</em> for a training
+        run before the day, or <em>Hidden</em> to keep a day's elections off agents' phones.
+      </p>
     </div>
 
     <form :class="card" class="flex flex-wrap items-end gap-3 p-4" @submit.prevent="add">
@@ -160,7 +184,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
     <div v-else :class="card" class="overflow-x-auto">
       <table class="w-full min-w-[46rem] text-left text-sm">
         <thead class="bg-surface-container-low text-[11px] uppercase tracking-wide text-outline">
-          <tr><th class="px-4 py-2">Date</th><th class="px-3 py-2">Label and elections</th><th class="px-3 py-2">Report by</th><th class="px-3 py-2">Polls open</th><th class="px-3 py-2">Polls close</th><th class="px-3 py-2">Applies to</th><th class="px-3 py-2" /></tr>
+          <tr><th class="px-4 py-2">Date</th><th class="px-3 py-2">Label and elections</th><th class="px-3 py-2">Report by</th><th class="px-3 py-2">Polls open</th><th class="px-3 py-2">Polls close</th><th class="px-3 py-2">Applies to</th><th class="px-3 py-2">Agents see</th><th class="px-3 py-2" /></tr>
         </thead>
         <tbody class="divide-y divide-outline-variant/20">
           <tr v-for="d in days" :key="d.id" :class="d.date < todayIso ? 'opacity-60' : ''">
@@ -200,6 +224,36 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
               <span v-else class="font-mono">{{ d[f] }}</span>
             </td>
             <td class="px-3 py-2 text-xs text-outline">{{ d.scope === "platform" ? "Every organization" : "This organization" }}</td>
+            <td class="px-3 py-2">
+              <template v-if="isSuperAdmin || isOrgManager">
+                <select
+                  :value="d.agent_visibility"
+                  class="ui-input h-9 w-auto text-xs"
+                  :class="d.agent_visibility === 'show' ? 'border-action-green' : d.agent_visibility === 'hidden' ? 'border-error' : ''"
+                  :aria-label="`What agents see of ${d.label || d.date}`"
+                  :disabled="busy === d.id"
+                  @change="saveVisibility(d, ($event.target as HTMLSelectElement).value, d.results_days)"
+                >
+                  <option v-for="(label, k) in VISIBILITY" :key="k" :value="k">{{ label }}</option>
+                </select>
+                <label class="mt-1 flex items-center gap-1 text-[11px] text-outline">
+                  Results for
+                  <input
+                    type="number"
+                    min="0"
+                    max="14"
+                    :value="d.results_days"
+                    class="ui-input h-7 w-14 px-1 text-xs"
+                    aria-label="Days after the election that agents can still send results"
+                    :disabled="busy === d.id || d.agent_visibility !== 'auto'"
+                    @change="saveVisibility(d, d.agent_visibility, Number(($event.target as HTMLInputElement).value))"
+                  />
+                  day(s) after
+                </label>
+                <p v-if="d.visibility_overridden" class="text-[10px] text-outline">Your organization's choice</p>
+              </template>
+              <span v-else class="text-xs">{{ VISIBILITY[d.agent_visibility] }}</span>
+            </td>
             <td class="px-3 py-2 text-right">
               <button v-if="d.editable" type="button" class="rounded-lg p-1 text-outline hover:bg-error/10 hover:text-error" :aria-label="`Remove ${d.date}`" :disabled="busy === d.id" @click="remove(d)">
                 <span class="material-symbols-outlined text-[18px]">delete</span>

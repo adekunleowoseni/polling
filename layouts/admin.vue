@@ -250,6 +250,7 @@ const setupLinks = computed(() =>
     ? [
         { to: "/admin/geography", label: "LGAs, wards & units", icon: "account_tree" },
         { to: "/admin/sms-senders", label: "SMS sender IDs", icon: "sms" },
+        { to: "/admin/sms-area", label: "SMS by area", icon: "campaign" },
       ]
     : [],
 );
