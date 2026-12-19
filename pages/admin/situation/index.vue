@@ -418,7 +418,7 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
           </thead>
           <tbody class="divide-y divide-outline-variant/20">
             <tr v-for="a in aggVisible" :key="a.key" class="cursor-pointer hover:bg-surface-container-low" @click="drillInto(a)">
-              <td class="px-4 py-2 font-semibold text-on-surface">
+              <td class="min-w-[12rem] px-4 py-2 font-semibold text-on-surface">
                 <template v-if="level === 'unit'">
                   {{ a.polling_unit_name }}
                   <span class="block text-[10px] font-normal text-outline">{{ a.code }} · {{ a.ward }}, {{ a.lga }}</span>
