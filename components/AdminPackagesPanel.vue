@@ -1163,7 +1163,7 @@ onMounted(() => void refresh());
                     :aria-label="`Logistics priority for ${item.title}`"
                     @change="changePriority(item, ($event.target as HTMLSelectElement).value as 'express' | 'hub' | 'print')"
                   >
-                    <option v-for="d in dispatchOptions" :key="d.id" :value="d.id">{{ d.title }}</option>
+                    <option v-for="d in dispatchOptions" :key="d.id" :value="d.id" :title="d.title">{{ { express: "Express", hub: "Hub pickup", print: "Print drop-ship" }[d.id] }}</option>
                   </select>
                 </td>
                 <td class="px-3 py-3.5 text-right font-label-caps text-xs font-bold text-primary">

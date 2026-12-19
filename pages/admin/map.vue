@@ -215,7 +215,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
           <span><span class="font-bold text-on-surface">{{ totals.present }}</span> agents present</span>
           <span :class="totals.alerts ? 'font-bold text-error' : ''">{{ totals.alerts }} open alerts</span>
         </template>
-        <input v-model="day" type="date" class="ui-input h-9" aria-label="Day" />
+        <input v-model="day" type="date" class="ui-input h-9 w-auto" aria-label="Day" />
         <button type="button" class="inline-flex h-9 items-center gap-1 rounded-lg bg-surface-container px-3 font-semibold" @click="refresh">
           <span class="material-symbols-outlined text-[16px]">refresh</span>Refresh
         </button>

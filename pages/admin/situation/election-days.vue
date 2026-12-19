@@ -132,7 +132,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
               <span v-else class="font-semibold">{{ d.date }}</span>
               <span v-if="d.date === todayIso" class="ml-1 rounded-full bg-action-green/15 px-2 py-0.5 text-[10px] font-bold text-action-green">Today</span>
             </td>
-            <td class="px-3 py-2"><input v-if="d.editable" type="text" :value="d.label" maxlength="80" class="ui-input h-9" aria-label="Label" @change="save(d, 'label', ($event.target as HTMLInputElement).value)" /><span v-else>{{ d.label || "—" }}</span></td>
+            <td class="px-3 py-2"><input v-if="d.editable" type="text" :value="d.label" maxlength="80" class="ui-input h-9 min-w-[13rem]" aria-label="Label" @change="save(d, 'label', ($event.target as HTMLInputElement).value)" /><span v-else>{{ d.label || "—" }}</span></td>
             <td v-for="f in (['report_by', 'polls_open', 'polls_close'] as const)" :key="f" class="px-3 py-2">
               <input v-if="d.editable" type="time" :value="d[f]" class="ui-input h-9" :aria-label="f" @change="save(d, f, ($event.target as HTMLInputElement).value)" />
               <span v-else class="font-mono">{{ d[f] }}</span>
