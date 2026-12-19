@@ -9,7 +9,40 @@ import { useGeoTargeting, wardLabel } from "~/composables/useGeoTargeting";
 
 const emit = defineEmits<{ (e: "error", msg: string): void; (e: "message", msg: string): void }>();
 
-const { loadDistributions, createDistribution, loadKits, createKit, deleteKit } = usePackages();
+const { loadDistributions, createDistribution, updateDistribution, loadKits, createKit, deleteKit } = usePackages();
+const editingId = ref<string | null>(null);
+
+async function changePriority(item: PackageDistribution, value: "express" | "hub" | "print") {
+  editingId.value = item.id;
+  try {
+    const updated = await updateDistribution(item.id, { logistics_priority: value });
+    items.value = items.value.map((i) => (i.id === item.id ? updated : i));
+  } catch (e: unknown) {
+    emit("error", (e as { data?: { detail?: string } })?.data?.detail || "Could not change the priority.");
+  } finally {
+    editingId.value = null;
+  }
+}
+
+async function changeCount(item: PackageDistribution) {
+  const answer = prompt(
+    `Package count for "${item.title}" (${item.packages_claimed} already claimed).\nType a number, or "auto" to count the eligible audience.`,
+    item.count_mode === "auto" ? "auto" : String(item.package_count),
+  );
+  if (answer === null) return;
+  const text = answer.trim().toLowerCase();
+  const body = text === "auto" ? { auto_count: true } : { auto_count: false, package_count: Number.parseInt(text, 10) };
+  if (text !== "auto" && !(body.package_count && body.package_count > 0)) return;
+  editingId.value = item.id;
+  try {
+    const updated = await updateDistribution(item.id, body);
+    items.value = items.value.map((i) => (i.id === item.id ? updated : i));
+  } catch (e: unknown) {
+    emit("error", (e as { data?: { detail?: string } })?.data?.detail || "Could not change the count.");
+  } finally {
+    editingId.value = null;
+  }
+}
 const { admin } = useAdminAuth();
 const geo = useGeoTargeting({ target_scope: "ward", states: [admin.value?.state || "Ogun State"] });
 
@@ -275,17 +308,12 @@ async function submit() {
   busy.value = true;
   try {
     const bundle = bundleOptions.value.find((b) => b.id === bundleId.value);
-    const modeNote =
-      dispatchMode.value === "express"
-        ? " · express courier"
-        : dispatchMode.value === "print"
-          ? " · POD drop-ship"
-          : " · hub staging";
     const geoPayload = geo.toPayload();
     const body: PackageDistributionCreate = {
-      title: `${(form.title.trim() || bundle?.formTitle || "Field pack")}${modeNote}`,
+      title: form.title.trim() || bundle?.formTitle || "Field pack",
       audience: form.audience,
       auto_count: form.auto_count,
+      logistics_priority: dispatchMode.value,
       ...geoPayload,
     };
     if (!form.auto_count && form.package_count) body.package_count = form.package_count;
@@ -989,7 +1017,7 @@ onMounted(() => void refresh());
         <div class="flex items-center gap-2 font-body-md text-xs text-on-surface-variant">
           <span class="material-symbols-outlined text-[18px] text-action-green">verified_user</span>
           <span>
-            Automatic dispatch manifest verification passes civic compliance checks for the selected ward turf.
+            Priority and count can be changed after publishing, from the shipments table below.
           </span>
         </div>
         <button
@@ -1046,6 +1074,7 @@ onMounted(() => void refresh());
                 <th class="px-3 py-3">Quantity</th>
                 <th class="px-3 py-3">Logistics Status</th>
                 <th class="px-3 py-3">Ward Lead</th>
+                <th class="px-3 py-3">Priority</th>
                 <th class="rounded-r-lg px-3 py-3 text-right">Claimed</th>
               </tr>
             </thead>
@@ -1126,8 +1155,29 @@ onMounted(() => void refresh());
                     </span>
                   </div>
                 </td>
+                <td class="px-3 py-3.5">
+                  <select
+                    class="rounded-lg bg-surface-container-low px-2 py-1 text-xs"
+                    :value="item.logistics_priority || 'hub'"
+                    :disabled="editingId === item.id"
+                    :aria-label="`Logistics priority for ${item.title}`"
+                    @change="changePriority(item, ($event.target as HTMLSelectElement).value as 'express' | 'hub' | 'print')"
+                  >
+                    <option v-for="d in dispatchOptions" :key="d.id" :value="d.id">{{ d.title }}</option>
+                  </select>
+                </td>
                 <td class="px-3 py-3.5 text-right font-label-caps text-xs font-bold text-primary">
-                  {{ item.packages_claimed }}/{{ item.package_count }}
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded px-1 hover:bg-surface-container-low disabled:opacity-50"
+                    :disabled="editingId === item.id"
+                    :title="`Count mode: ${item.count_mode || 'manual'}. Click to change.`"
+                    @click="changeCount(item)"
+                  >
+                    {{ item.packages_claimed }}/{{ item.package_count }}
+                    <span class="rounded bg-surface-container px-1 text-[9px] font-normal uppercase text-outline">{{ item.count_mode || "manual" }}</span>
+                    <span class="material-symbols-outlined text-[13px] text-outline">edit</span>
+                  </button>
                 </td>
               </tr>
             </tbody>

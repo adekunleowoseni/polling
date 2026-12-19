@@ -216,13 +216,12 @@
                   >
                     Refresh
                   </button>
-                  <button
+                  <NuxtLink
+                    to="/admin/map"
                     class="inline-flex h-8 items-center justify-center rounded-lg bg-electric-pink px-3 font-button-text text-xs font-semibold text-pure-white transition hover:opacity-95"
-                    type="button"
-                    @click="setTab('feeds')"
                   >
-                    Expand
-                  </button>
+                    Open full map
+                  </NuxtLink>
                 </div>
               </div>
             </div>

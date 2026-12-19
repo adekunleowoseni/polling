@@ -5,7 +5,7 @@ definePageMeta({ layout: "admin" });
 
 const route = useRoute();
 const { requireAdmin } = useAdminAuth();
-const { loadRules, updateRule, loadConfig, saveConfig } = useSituation();
+const { loadRules, updateRule, loadConfig } = useSituation();
 const { apiBase, authHeaders } = useAdminAuth();
 
 type Safeguards = {
@@ -66,8 +66,6 @@ const loadError = ref("");
 const saving = ref<string | null>(null);
 const rowError = ref<Record<string, string>>({});
 const drafts = ref<Record<string, Record<string, string>>>({});
-const electionDay = ref("");
-const dayMessage = ref("");
 
 const grouped = computed(() => {
   const desks = config.value?.desks || {};
@@ -89,7 +87,6 @@ async function refresh() {
     const [r, c] = await Promise.all([loadRules(), loadConfig()]);
     rules.value = r;
     config.value = c;
-    electionDay.value = c.election_day || "";
     drafts.value = Object.fromEntries(r.map((rule) => [rule.id, Object.fromEntries(Object.entries(rule.params).map(([k, v]) => [k, String(v)]))]));
   } catch {
     loadError.value = "Could not load the rule set.";
@@ -124,16 +121,6 @@ function paramsChanged(rule: Rule) {
   return Object.entries(drafts.value[rule.id] || {}).some(([k, v]) => String(rule.params[k]) !== v);
 }
 
-async function saveDay(value: string | null) {
-  dayMessage.value = "";
-  try {
-    config.value = await saveConfig(value);
-    electionDay.value = config.value.election_day || "";
-    dayMessage.value = value ? "Saved. Clock rules run on this day." : "Cleared. Clock rules are off.";
-  } catch (e) {
-    dayMessage.value = errorText(e, "Could not save the election day.");
-  }
-}
 
 onMounted(() => {
   if (!requireAdmin(route.fullPath)) return;
@@ -172,18 +159,14 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
       </p>
     </div>
 
-    <div :class="card" class="flex flex-wrap items-end gap-3 p-4">
-      <label class="flex flex-col gap-1">
-        <span :class="capsLabel">Election day</span>
-        <input v-model="electionDay" type="date" class="ui-input h-10" />
-      </label>
-      <button type="button" class="h-10 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white disabled:opacity-60" :disabled="!electionDay" @click="saveDay(electionDay)">Save</button>
-      <button v-if="config?.election_day" type="button" class="h-10 rounded-xl bg-surface-container px-4 text-sm font-semibold" @click="saveDay(null)">Clear</button>
-      <p class="max-w-md text-xs text-outline">
-        Rules marked <span class="font-semibold">clock</span> (late opening, unit gone quiet, agent absent…) only run on this
-        day, so an ordinary day never looks like units failing to open.
-        <span v-if="dayMessage" class="mt-1 block font-semibold text-on-surface" role="status">{{ dayMessage }}</span>
+    <div :class="card" class="flex flex-wrap items-center justify-between gap-3 p-4">
+      <p class="max-w-2xl text-sm text-outline">
+        Rules marked <span class="font-semibold">clock</span> (late opening, unit gone quiet, agent absent…) only run on the
+        days in each organization's election day schedule, so an ordinary day never looks like units failing to open.
       </p>
+      <NuxtLink to="/admin/situation/election-days" class="inline-flex h-10 items-center gap-2 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white">
+        <span class="material-symbols-outlined text-[18px]">event</span>Election days
+      </NuxtLink>
     </div>
 
     <section v-if="safeguards" :class="card" class="overflow-hidden">

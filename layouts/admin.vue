@@ -221,12 +221,16 @@ const {
 const exitingImpersonation = ref(false);
 
 /** Field reports from agents: easy to find, not only via the Vote Results tab. */
-const electionDayLinks = [
+const electionDayLinks = computed(() => [
   { to: "/admin/situation", label: "Unit status", icon: "monitor_heart" },
+  { to: "/admin/attendance", label: "Agent attendance", icon: "how_to_reg" },
+  { to: "/admin/map", label: "Turf map", icon: "map" },
   { to: "/admin/situation/alerts", label: "Desk alerts", icon: "notification_important" },
   { to: "/admin/inspections", label: "Material inspections", icon: "inventory" },
+  { to: "/admin/situation/election-days", label: "Election days", icon: "event" },
   { to: "/admin/situation/rules", label: "Rule set", icon: "rule" },
-];
+  ...(isSuperAdmin.value ? [{ to: "/admin/geography", label: "LGAs and wards", icon: "account_tree" }] : []),
+]);
 
 /** Real reachability of the backend, not a decorative uptime figure. */
 const apiHealth = ref<"checking" | "ok" | "down">("checking");

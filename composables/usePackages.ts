@@ -20,6 +20,8 @@ export type PackageDistribution = {
   agent_name: string | null;
   created_at: string;
   accepted_at: string | null;
+  logistics_priority?: "express" | "hub" | "print";
+  count_mode?: "auto" | "manual";
 };
 
 export type PackageDistributionCreate = {
@@ -37,6 +39,7 @@ export type PackageDistributionCreate = {
   audience?: "voter" | "member" | "both";
   package_count?: number;
   auto_count?: boolean;
+  logistics_priority?: "express" | "hub" | "print";
 };
 
 export type PackageKit = {
@@ -98,5 +101,16 @@ export function usePackages() {
     });
   }
 
-  return { loadDistributions, createDistribution, loadKits, createKit, deleteKit };
+  async function updateDistribution(
+    id: string,
+    body: { logistics_priority?: "express" | "hub" | "print"; auto_count?: boolean; package_count?: number },
+  ): Promise<PackageDistribution> {
+    return await $fetch<PackageDistribution>(`${config.public.apiBase}/admin/packages/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body,
+    });
+  }
+
+  return { loadDistributions, createDistribution, updateDistribution, loadKits, createKit, deleteKit };
 }

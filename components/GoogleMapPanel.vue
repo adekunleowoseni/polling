@@ -11,11 +11,16 @@ const props = withDefaults(
     /** Closed polygon path for turf outline (first point need not equal last). */
     polygon?: { lat: number; lng: number }[];
     polygonColor?: string;
+    /** Re-fit the view to the markers whenever they change (off keeps the user's pan/zoom). */
+    fitToMarkers?: boolean;
   }>(),
-  { zoom: 10, markers: () => [], loading: false, polygon: () => [], polygonColor: "#FF387F" },
+  { zoom: 10, markers: () => [], loading: false, polygon: () => [], polygonColor: "#FF387F", fitToMarkers: true },
 );
 
-const emit = defineEmits<{ (e: "marker-click", id: string): void }>();
+const emit = defineEmits<{
+  (e: "marker-click", id: string): void;
+  (e: "map-click", point: { lat: number; lng: number }): void;
+}>();
 
 const { key, hasKey, ensureMapsKey } = useGoogleMapsKey();
 const mapEl = ref<HTMLElement | null>(null);
@@ -63,7 +68,24 @@ function pinSvg(color: string, kind: string) {
   );
 }
 
-function pinIcon(maps: GoogleMapsNs, color: string, kind: string) {
+function bubbleSvg(color: string, label: string) {
+  const size = 44;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+    `<circle cx="22" cy="22" r="20" fill="${color}" fill-opacity="0.92" stroke="#ffffff" stroke-width="3"/>` +
+    `<text x="22" y="26.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#ffffff">${label}</text>` +
+    `</svg>`
+  );
+}
+
+function pinIcon(maps: GoogleMapsNs, color: string, kind: string, label = "") {
+  if (kind === "bubble") {
+    return {
+      url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(bubbleSvg(color || "#222230", label.slice(0, 5)))}`,
+      scaledSize: new maps.Size(44, 44),
+      anchor: new maps.Point(22, 22),
+    };
+  }
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(pinSvg(color || "#222230", kind || "unit"))}`,
     scaledSize: new maps.Size(36, 48),
@@ -119,8 +141,9 @@ function renderMarkers() {
       position: { lat: m.lat, lng: m.lng },
       map,
       title: m.subtitle ? `${m.title} (${m.subtitle})` : m.title,
-      optimized: false,
-      icon: pinIcon(maps, m.color || "#222230", m.kind || "unit"),
+      // Optimized rendering draws many markers as one layer: much faster for large sets.
+      optimized: props.markers.length > 40,
+      icon: pinIcon(maps, m.color || "#222230", m.kind || "unit", m.label || ""),
     });
     marker.addListener("click", () => emit("marker-click", m.id));
     markerObjs.push(marker);
@@ -130,6 +153,7 @@ function renderMarkers() {
     if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) bounds.extend(p);
   }
   renderPolygon();
+  if (!props.fitToMarkers) return;
   const hasBounds =
     props.markers.length + props.polygon.length > 1 &&
     !(bounds as { isEmpty?: () => boolean }).isEmpty?.();
@@ -165,6 +189,12 @@ async function initMap() {
       clickableIcons: false,
     });
     ready.value = true;
+    (map as unknown as { addListener: (e: string, fn: (ev: { latLng?: { lat: () => number; lng: () => number } }) => void) => void }).addListener(
+      "click",
+      (ev) => {
+        if (ev.latLng) emit("map-click", { lat: ev.latLng.lat(), lng: ev.latLng.lng() });
+      },
+    );
     renderMarkers();
   } catch (e: unknown) {
     loadError.value = e instanceof Error ? e.message : "Could not load Google Maps.";

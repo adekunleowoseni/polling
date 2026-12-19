@@ -31,7 +31,9 @@ export type WebMapMarker = {
   title: string;
   subtitle?: string;
   color?: string;
-  kind?: "unit" | "user";
+  /** bubble: a counted area (LGA / ward) drawn as a circle with `label` inside. */
+  kind?: "unit" | "user" | "bubble";
+  label?: string;
 };
 
 const LIVE_COLOR = "#92D80A";
