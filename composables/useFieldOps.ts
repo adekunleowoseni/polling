@@ -1,6 +1,22 @@
 /** Election-day field operations: schedule, attendance, turf map, geography (backend election_days.py,
  * attendance_router.py, admin_map_router.py, geo_admin_router.py). */
 
+/** One election held on an election day (backend elections.CONTESTS). */
+export type Contest = { code: string; label: string; short: string; district_kind: string | null };
+
+/** The five elections, in ballot order (must match backend/app/elections.py). */
+export const CONTESTS: Contest[] = [
+  { code: "presidential", label: "Presidential", short: "President", district_kind: null },
+  { code: "senate", label: "Senate", short: "Senate", district_kind: "senatorial_district" },
+  { code: "house_reps", label: "House of Representatives", short: "Reps", district_kind: "federal_constituency" },
+  { code: "governorship", label: "Governorship", short: "Governor", district_kind: null },
+  { code: "state_assembly", label: "House of Assembly", short: "Assembly", district_kind: "state_constituency" },
+];
+
+export function contestLabel(code: string | null | undefined): string {
+  return CONTESTS.find((c) => c.code === code)?.label ?? "";
+}
+
 export type ElectionDay = {
   id: string;
   date: string;
@@ -8,6 +24,7 @@ export type ElectionDay = {
   report_by: string;
   polls_open: string;
   polls_close: string;
+  contests: Contest[];
   scope: "organization" | "platform";
   editable: boolean;
 };
@@ -78,12 +95,27 @@ export type MapUnitDetail = {
   attendance: { status: string; received_at: string; distance_m: number | null; report_by: string } | null;
 };
 
-export type GeoWard = { name: string; catalog_name: string; polling_units: number; registered_units: number; agents: number; voters: number };
+export type GeoWard = {
+  name: string;
+  catalog_name: string;
+  /** House of Assembly seat the ward votes in. */
+  state_constituency: string | null;
+  polling_units: number;
+  registered_units: number;
+  agents: number;
+  voters: number;
+};
 export type GeoLga = {
   name: string;
   catalog_name: string;
   former_names: string[];
   sort_order: number;
+  /** Election districts: Senate, House of Reps and House of Assembly results add up by these. */
+  senatorial_district: string | null;
+  federal_constituency: string | null;
+  state_constituency: string | null;
+  state_constituency_options: string[];
+  unassigned_wards: number;
   polling_units: number;
   registered_units: number;
   agents: number;
@@ -125,8 +157,9 @@ export function useFieldOps() {
   return {
     // Election days
     loadElectionDays: () => call<ElectionDay[]>("/admin/election-days"),
-    addElectionDay: (body: Omit<ElectionDay, "id" | "editable" | "scope"> & { scope?: string }) => call<ElectionDay>("/admin/election-days", { method: "POST", body }),
-    updateElectionDay: (id: string, body: Partial<ElectionDay>) => call<ElectionDay>(`/admin/election-days/${enc(id)}`, { method: "PATCH", body }),
+    addElectionDay: (body: Omit<ElectionDay, "id" | "editable" | "scope" | "contests"> & { scope?: string; contests: string[] }) =>
+      call<ElectionDay>("/admin/election-days", { method: "POST", body }),
+    updateElectionDay: (id: string, body: Partial<Omit<ElectionDay, "contests">> & { contests?: string[] }) => call<ElectionDay>(`/admin/election-days/${enc(id)}`, { method: "PATCH", body }),
     deleteElectionDay: (id: string) => call<void>(`/admin/election-days/${enc(id)}`, { method: "DELETE" }),
     // Attendance
     loadAttendance: (q: { day?: string; status?: string; q?: string }) =>
@@ -139,6 +172,10 @@ export function useFieldOps() {
     resetUnitLocation: (code: string) => call<MapUnitDetail>(`/admin/map/units/${enc(code)}/location`, { method: "DELETE" }),
     // Geography
     loadGeo: () => call<GeoLga[]>("/admin/geo/lgas"),
+    setDistricts: (lga: string, body: { senatorial_district?: string; federal_constituency?: string; state_constituencies?: string[] }) =>
+      call<GeoLga[]>("/admin/geo/districts", { method: "PATCH", body: { lga, ...body } }),
+    setWardSeat: (lga: string, ward: string, state_constituency: string | null) =>
+      call<GeoLga[]>("/admin/geo/ward-constituency", { method: "PATCH", body: { lga, ward, state_constituency } }),
     addLga: (name: string) => call<GeoLga[]>("/admin/geo/lgas", { method: "POST", body: { name } }),
     // Names go in the body / query: several contain "/".
     updateLga: (lga: string, body: { name?: string; sort_order?: number }) => call<GeoLga[]>("/admin/geo/lga", { method: "PATCH", body: { lga, ...body } }),

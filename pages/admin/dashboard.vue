@@ -866,27 +866,34 @@
               automatically.
             </p>
           </div>
-          <button
-            type="button"
-            class="rounded-xl bg-surface-container px-3 py-1.5 text-xs text-on-surface hover:bg-surface-container-high"
-            :disabled="loadingResultSheets"
-            @click="loadResultSheets"
-          >
-            {{ loadingResultSheets ? "Loading…" : "Refresh" }}
-          </button>
+          <div class="flex items-center gap-2">
+            <select v-if="sheetContests.length" v-model="sheetContest" class="ui-input h-8 w-auto text-xs" aria-label="Election">
+              <option value="">All elections</option>
+              <option v-for="c in sheetContests" :key="c.code" :value="c.code">{{ c.label }}</option>
+            </select>
+            <button
+              type="button"
+              class="rounded-xl bg-surface-container px-3 py-1.5 text-xs text-on-surface hover:bg-surface-container-high"
+              :disabled="loadingResultSheets"
+              @click="loadResultSheets"
+            >
+              {{ loadingResultSheets ? "Loading…" : "Refresh" }}
+            </button>
+          </div>
         </div>
 
-        <div v-if="!resultSheets.length" class="p-8 text-center text-sm text-outline">
+        <div v-if="!visibleResultSheets.length" class="p-8 text-center text-sm text-outline">
           No result sheets submitted yet.
         </div>
         <ul v-else class="divide-y divide-outline-variant/20">
           <li
-            v-for="row in resultSheets"
+            v-for="row in visibleResultSheets"
             :key="row.id"
             class="flex flex-wrap items-start justify-between gap-4 px-5 py-4"
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-on-surface">
+                <span v-if="row.contest_label" class="mr-1 rounded-full bg-deep-navy px-2 py-0.5 text-[10px] font-semibold text-pure-white">{{ row.contest_label }}</span>
                 {{ row.polling_unit_name }}
                 <span
                   v-if="row.version > 1"
@@ -901,7 +908,7 @@
                   Over-voting?
                 </span>
               </p>
-              <p class="text-xs text-outline">{{ row.code }} · {{ row.state }} · {{ row.ward }}, {{ row.lga }}</p>
+              <p class="text-xs text-outline">{{ row.code }} · {{ row.state }} · {{ row.ward }}, {{ row.lga }}<template v-if="row.district"> · {{ row.district }}</template></p>
               <p class="mt-1 text-xs text-outline">
                 Votes: <span class="font-semibold text-on-surface">{{ row.votes.toLocaleString() }}</span>
                 <span v-if="row.accredited_voters !== null">
@@ -1006,9 +1013,18 @@
               />
             </label>
             <label class="block">
-              <span class="text-xs text-ui-muted">Election ID</span>
+              <span class="text-xs text-ui-muted">Election ID (a day that names no elections)</span>
               <input v-model.trim="irevConfigDraft.irev_election_id" type="text" class="ui-input mt-1" />
             </label>
+            <fieldset class="block sm:col-span-2">
+              <legend class="text-xs text-ui-muted">IReV lists each election separately: its election ID for each</legend>
+              <div class="mt-1 grid gap-2 sm:grid-cols-2">
+                <label v-for="c in CONTESTS" :key="c.code" class="block">
+                  <span class="text-[11px] text-ui-muted">{{ c.label }}</span>
+                  <input v-model.trim="irevContestIds[c.code]" type="text" class="ui-input mt-0.5" :aria-label="`IReV election ID for ${c.label}`" />
+                </label>
+              </div>
+            </fieldset>
             <label class="block">
               <span class="text-xs text-ui-muted">Poll interval (seconds)</span>
               <input
@@ -1086,6 +1102,7 @@
 
 <script setup lang="ts">
 import { ADMIN_NAV } from "~/composables/useAdminShell";
+import { CONTESTS } from "~/composables/useFieldOps";
 import { fieldTeamPath } from "~/composables/useFieldTeam";
 import type { PollingUnit } from "~/composables/useVideoFeeds";
 import type { AdminOverview } from "~/composables/useAdminAuth";
@@ -1146,6 +1163,11 @@ type AppSettings = {
   irev_enabled: boolean;
   irev_api_base: string;
   irev_election_id: string;
+  irev_election_id_presidential?: string;
+  irev_election_id_senate?: string;
+  irev_election_id_house_reps?: string;
+  irev_election_id_governorship?: string;
+  irev_election_id_state_assembly?: string;
   irev_poll_interval_seconds: number;
 };
 
@@ -1367,6 +1389,9 @@ const voteDetailTab = ref<"units" | "lgas" | "wards">("units");
 type AdminResultSheet = {
   id: string;
   code: string;
+  contest?: string | null;
+  contest_label?: string | null;
+  district?: string | null;
   polling_unit_name: string;
   state: string;
   ward: string;
@@ -1388,6 +1413,14 @@ type AdminResultSheet = {
 };
 
 const resultSheets = ref<AdminResultSheet[]>([]);
+// Each election has its own EC8A: filter the list by election.
+const sheetContest = ref("");
+const sheetContests = computed(() => {
+  const seen = new Map<string, string>();
+  for (const r of resultSheets.value) if (r.contest) seen.set(r.contest, r.contest_label || r.contest);
+  return [...seen].map(([code, label]) => ({ code, label }));
+});
+const visibleResultSheets = computed(() => resultSheets.value.filter((r) => !sheetContest.value || r.contest === sheetContest.value));
 const loadingResultSheets = ref(false);
 const resultSheetsError = ref("");
 
@@ -1546,6 +1579,8 @@ const irevConfigDraft = reactive({
   irev_election_id: "",
   irev_poll_interval_seconds: 300,
 });
+// IReV election id per election (settings keys irev_election_id_<code>).
+const irevContestIds = reactive<Record<string, string>>(Object.fromEntries(CONTESTS.map((c) => [c.code, ""])));
 const savingIrevConfig = ref(false);
 const irevStatus = ref<IrevStatus | null>(null);
 const irevSyncStateId = ref("");
@@ -2507,6 +2542,7 @@ async function loadAppSettings() {
     irevConfigDraft.irev_api_base = appSettings.value.irev_api_base;
     irevConfigDraft.irev_election_id = appSettings.value.irev_election_id;
     irevConfigDraft.irev_poll_interval_seconds = appSettings.value.irev_poll_interval_seconds;
+    for (const c of CONTESTS) irevContestIds[c.code] = String((appSettings.value as Record<string, unknown>)[`irev_election_id_${c.code}`] || "");
   } catch {
     // keep defaults
   }
@@ -2521,6 +2557,7 @@ async function saveIrevConfig() {
       irev_api_base: irevConfigDraft.irev_api_base,
       irev_election_id: irevConfigDraft.irev_election_id,
       irev_poll_interval_seconds: irevConfigDraft.irev_poll_interval_seconds,
+      ...Object.fromEntries(CONTESTS.map((c) => [`irev_election_id_${c.code}`, irevContestIds[c.code]])),
     });
     await loadIrevStatus();
   } finally {

@@ -32,13 +32,16 @@ const ward = ref(String(route.query.ward || ""));
 // One polling unit, or "" for all polling units.
 const pu = ref(String(route.query.pu || ""));
 const desk = ref(String(route.query.desk || ""));
+// One election (on a multi-election day), "unit" for whole-unit alerts, or "" for all.
+const contest = ref(String(route.query.contest || ""));
 const source = ref<"" | "status" | "inspection" | "witness">((route.query.source as "status" | "inspection" | "witness") || "");
 const config = ref<SituationConfig | null>(null);
 const autoRefresh = ref(route.query.live !== "0");
 const desktopAlerts = ref(false);
 
-watch([status, severity, state, lga, ward, pu, desk, source, autoRefresh], () => {
+watch([status, severity, state, lga, ward, pu, desk, source, autoRefresh, contest], () => {
   const query: Record<string, string> = {};
+  if (contest.value) query.contest = contest.value;
   if (status.value !== "open") query.status = status.value;
   if (severity.value) query.severity = severity.value;
   if (state.value) query.state = state.value;
@@ -63,7 +66,13 @@ const puOptions = computed(() => {
   for (const r of rows.value.filter(inWard)) seen.set(r.code, r.polling_unit_name);
   return [...seen].map(([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
 });
-const visible = computed(() => rows.value.filter((r) => inWard(r) && (!pu.value || r.code === pu.value)));
+const contestOptions = computed(() => {
+  const seen = new Map<string, string>();
+  for (const r of rows.value) if (r.contest) seen.set(r.contest, r.contest_label || r.contest);
+  return [...seen].map(([code, label]) => ({ code, label }));
+});
+const inContest = (r: InspectionAlert) => !contest.value || (contest.value === "unit" ? !r.contest : r.contest === contest.value);
+const visible = computed(() => rows.value.filter((r) => inWard(r) && inContest(r) && (!pu.value || r.code === pu.value)));
 // A narrower choice that no longer fits the wider one is cleared.
 watch(state, () => {
   if (lga.value && !lgaOptions.value.includes(lga.value)) lga.value = "";
@@ -324,6 +333,14 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
           <option value="warning">Warnings only</option>
         </select>
       </label>
+      <label v-if="contestOptions.length || contest" class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">Election</span>
+        <select v-model="contest" class="ui-input">
+          <option value="">All elections</option>
+          <option value="unit">Whole unit (not one election)</option>
+          <option v-for="c in contestOptions" :key="c.code" :value="c.code">{{ c.label }}</option>
+        </select>
+      </label>
       <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
         <span :class="capsLabel">Source</span>
         <select v-model="source" class="ui-input">
@@ -401,6 +418,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
             >
               {{ a.severity === "critical" ? "Critical" : "Warning" }}
             </span>
+            <span v-if="a.contest_label" class="rounded-full bg-deep-navy px-2 py-0.5 text-pure-white">{{ a.contest_label }}</span>
             <span class="text-on-surface">{{ a.rule_name }}</span>
             <span class="text-outline">· {{ a.rule_id }} · {{ a.desk_label }}</span>
             <span v-if="a.status !== 'open'" class="rounded-full bg-surface-container-high px-2 py-0.5 text-outline">

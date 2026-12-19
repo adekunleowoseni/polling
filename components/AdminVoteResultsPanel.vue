@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { CONTESTS } from "~/composables/useFieldOps";
+
 export type VoteUnitStat = {
   code: string;
   name: string;
@@ -40,6 +42,11 @@ export type VoteResultsSummary = {
   lowest_lga: VotePlaceStat | null;
   highest_ward: VotePlaceStat | null;
   lowest_ward: VotePlaceStat | null;
+  // With one election chosen: totals by the district it is collated in.
+  contest?: string | null;
+  contest_label?: string | null;
+  district_kind?: string | null;
+  by_district?: VotePlaceStat[];
 };
 
 type FlaggedUnit = {
@@ -177,11 +184,15 @@ const scopedFlagged = computed(() => {
   return flaggedUnits.value.filter((u) => u.state === props.stateScope);
 });
 
+// One election's votes ("" = every election added together).
+const contest = ref("");
+watch(contest, () => void refresh());
+
 async function refresh() {
   loading.value = true;
   try {
     const [sum, flagged] = await Promise.all([
-      $fetch<VoteResultsSummary>(`${apiBase}/admin/results/summary`, { headers: authHeaders() }),
+      $fetch<VoteResultsSummary>(`${apiBase}/admin/results/summary`, { headers: authHeaders(), query: contest.value ? { contest: contest.value } : {} }),
       $fetch<FlaggedUnit[]>(`${apiBase}/admin/tribunal-reports/flagged`, { headers: authHeaders() }).catch(() => []),
     ]);
     summary.value = sum;
@@ -239,6 +250,22 @@ defineExpose({ refresh });
       </div>
     </section>
 
+    <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Election">
+      <button
+        v-for="c in [{ code: '', label: 'All elections' }, ...CONTESTS]"
+        :key="c.code"
+        type="button"
+        role="tab"
+        :aria-selected="contest === c.code"
+        class="rounded-full px-3 py-1.5 text-xs font-semibold"
+        :class="contest === c.code ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'"
+        @click="contest = c.code"
+      >
+        {{ c.label }}
+      </button>
+      <span v-if="!contest" class="text-xs text-outline">Pick an election: on a day with several, “all” adds their votes together.</span>
+    </div>
+
     <div v-if="loading && !filtered" class="rounded-2xl bg-surface-container-lowest p-10 text-center text-sm text-outline shadow-sm">
       Loading vote results…
     </div>
@@ -263,6 +290,33 @@ defineExpose({ refresh });
           <p class="mt-1 text-xs text-on-surface-variant">
             {{ st.unit_count }} unit(s) · {{ st.people_count.toLocaleString() }} people counted
           </p>
+        </div>
+      </section>
+
+      <section v-if="filtered.by_district?.length" class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
+        <h2 class="font-headline-md text-lg font-bold text-primary">{{ filtered.contest_label }} by {{ (filtered.district_kind || "district").toLowerCase() }}</h2>
+        <p class="mt-1 text-xs text-outline">Results are collated by these districts. Districts are set per LGA (and per ward for two-seat LGAs) under LGAs &amp; wards.</p>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="bg-surface-container-low font-label-caps text-[11px] uppercase text-on-surface-variant">
+                <th class="px-4 py-2">{{ filtered.district_kind }}</th>
+                <th class="px-4 py-2 text-right">Units</th>
+                <th class="px-4 py-2 text-right">Votes</th>
+                <th class="px-4 py-2 text-right">People</th>
+                <th class="px-4 py-2 text-right">Diff</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in filtered.by_district" :key="row.label" :class="row.label === 'Not assigned' ? 'text-outline' : ''">
+                <td class="px-4 py-2 font-medium">{{ row.label }}</td>
+                <td class="px-4 py-2 text-right">{{ row.unit_count }}</td>
+                <td class="px-4 py-2 text-right font-semibold">{{ row.votes.toLocaleString() }}</td>
+                <td class="px-4 py-2 text-right">{{ row.people_count.toLocaleString() }}</td>
+                <td class="px-4 py-2 text-right" :class="row.difference === 0 ? 'text-action-green' : 'text-electric-pink'">{{ row.difference > 0 ? "+" : "" }}{{ row.difference.toLocaleString() }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 

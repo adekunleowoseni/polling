@@ -24,6 +24,27 @@ const wardUnits = ref<WardUnits | null>(null);
 const unitsLoading = ref(false);
 const newUnit = reactive({ code: "", name: "" });
 const showRemoved = ref(false);
+// Election districts of the LGA being edited.
+const districts = reactive({ lga: "", senatorial: "", federal: "", seats: "" });
+function editDistricts(l: GeoLga) {
+  districts.lga = l.name;
+  districts.senatorial = l.senatorial_district || "";
+  districts.federal = l.federal_constituency || "";
+  districts.seats = l.state_constituency_options.join(", ");
+}
+function saveDistricts() {
+  const seats = districts.seats.split(",").map((s) => s.trim()).filter(Boolean);
+  void run(
+    () => ops.setDistricts(districts.lga, { senatorial_district: districts.senatorial.trim(), federal_constituency: districts.federal.trim(), state_constituencies: seats }),
+    `Election districts saved for ${districts.lga}.`,
+  ).then(() => {
+    if (!error.value) districts.lga = "";
+  });
+}
+function setSeat(l: GeoLga, ward: string, seat: string) {
+  void run(() => ops.setWardSeat(l.name, ward, seat || null), seat ? `${ward} votes in ${seat}.` : `${ward} has no seat set.`);
+}
+const unassignedTotal = computed(() => lgas.value.reduce((n, l) => n + (l.state_constituency_options.length > 1 ? l.unassigned_wards : 0), 0));
 
 async function toggleWard(l: GeoLga, ward: string) {
   const key = `${l.name}|${ward}`;
@@ -197,6 +218,10 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
         </form>
         <label class="flex min-w-[12rem] flex-col gap-1"><span :class="capsLabel">Find</span><input v-model="search" type="search" class="ui-input h-10" placeholder="LGA or ward" /></label>
       </div>
+      <p v-if="unassignedTotal" class="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+        {{ unassignedTotal }} ward(s) in LGAs with two House of Assembly seats don't have their seat yet. Their House of Assembly
+        results show as "Not assigned" until you pick the seat (open the LGA).
+      </p>
       <p v-if="message" class="text-sm text-action-green" role="status">{{ message }}</p>
       <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
 
@@ -209,6 +234,9 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
               <span class="font-semibold text-on-surface">{{ l.name }}</span>
               <span class="text-xs text-outline">{{ l.wards.length }} wards · {{ l.polling_units }} units · {{ l.registered_units }} set up · {{ l.agents }} agents · {{ l.voters.toLocaleString() }} voters</span>
               <span v-if="l.former_names.length" class="text-[11px] text-outline">(formerly {{ l.former_names.join(", ") }})</span>
+              <span v-if="l.state_constituency_options.length > 1 && l.unassigned_wards" class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                {{ l.unassigned_wards }} ward(s) need an Assembly seat
+              </span>
             </button>
             <div class="flex items-center gap-1">
               <button type="button" :class="iconBtn" :disabled="busy || i === 0 || !!search" aria-label="Move up" @click="move(l, -1)"><span class="material-symbols-outlined text-[18px]">arrow_upward</span></button>
@@ -218,8 +246,30 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
             </div>
           </div>
           <div v-if="open === l.name" class="bg-surface-container-low/50 px-4 pb-4">
+            <div class="mb-3 rounded-xl bg-surface-container-lowest p-3 text-sm">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p :class="capsLabel">Election districts</p>
+                  <p class="mt-1">
+                    Senate: <strong>{{ l.senatorial_district || "not set" }}</strong> · House of Reps: <strong>{{ l.federal_constituency || "not set" }}</strong> ·
+                    House of Assembly: <strong>{{ l.state_constituency_options.join(" / ") || "not set" }}</strong>
+                  </p>
+                  <p v-if="l.state_constituency_options.length > 1" class="mt-1 text-[11px] text-outline">This LGA has {{ l.state_constituency_options.length }} Assembly seats: pick each ward's seat below.</p>
+                </div>
+                <button v-if="districts.lga !== l.name" type="button" class="rounded-lg bg-surface-container px-3 py-1.5 text-xs font-semibold text-primary" :disabled="busy" @click="editDistricts(l)">Edit districts</button>
+              </div>
+              <form v-if="districts.lga === l.name" class="mt-3 grid gap-2 sm:grid-cols-3" @submit.prevent="saveDistricts">
+                <label class="flex flex-col gap-1"><span :class="capsLabel">Senatorial district</span><input v-model="districts.senatorial" type="text" maxlength="80" class="ui-input h-9" placeholder="e.g. Ogun Central" /></label>
+                <label class="flex flex-col gap-1"><span :class="capsLabel">Federal constituency</span><input v-model="districts.federal" type="text" maxlength="120" class="ui-input h-9" placeholder="e.g. Ifo/Ewekoro" /></label>
+                <label class="flex flex-col gap-1"><span :class="capsLabel">Assembly seat(s), comma-separated</span><input v-model="districts.seats" type="text" maxlength="200" class="ui-input h-9" placeholder="e.g. Ifo I, Ifo II" /></label>
+                <div class="flex justify-end gap-2 sm:col-span-3">
+                  <button type="button" class="h-9 rounded-lg bg-surface-container px-3 text-xs font-semibold" @click="districts.lga = ''">Cancel</button>
+                  <button type="submit" class="h-9 rounded-lg bg-deep-navy px-3 text-xs font-semibold text-pure-white disabled:opacity-50" :disabled="busy || !districts.seats.trim()">Save districts</button>
+                </div>
+              </form>
+            </div>
             <table class="w-full text-left text-sm">
-              <thead class="text-[11px] uppercase tracking-wide text-outline"><tr><th class="py-2">Ward</th><th>Units</th><th>Set up</th><th>Agents</th><th>Voters</th><th /></tr></thead>
+              <thead class="text-[11px] uppercase tracking-wide text-outline"><tr><th class="py-2">Ward</th><th>Assembly seat</th><th>Units</th><th>Set up</th><th>Agents</th><th>Voters</th><th /></tr></thead>
               <tbody class="divide-y divide-outline-variant/20">
                 <template v-for="w in l.wards" :key="w.name">
                 <tr>
@@ -229,6 +279,21 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
                     </button>
                     <span v-if="w.catalog_name !== w.name" class="ml-1 text-[11px] text-outline">(INEC: {{ w.catalog_name }})</span>
                   </td>
+                  <td>
+                    <select
+                      v-if="l.state_constituency_options.length > 1"
+                      :value="w.state_constituency || ''"
+                      class="ui-input h-8 w-auto text-xs"
+                      :class="!w.state_constituency ? 'border-amber-500' : ''"
+                      :aria-label="`Assembly seat for ${w.name}`"
+                      :disabled="busy"
+                      @change="setSeat(l, w.name, ($event.target as HTMLSelectElement).value)"
+                    >
+                      <option value="">Choose…</option>
+                      <option v-for="s in l.state_constituency_options" :key="s" :value="s">{{ s }}</option>
+                    </select>
+                    <span v-else class="text-xs text-outline">{{ w.state_constituency || "—" }}</span>
+                  </td>
                   <td>{{ w.polling_units }}</td><td>{{ w.registered_units }}</td><td>{{ w.agents }}</td><td>{{ w.voters.toLocaleString() }}</td>
                   <td class="text-right">
                     <button type="button" :class="iconBtn" :disabled="busy" :aria-label="`Rename ${w.name}`" @click="renameWard(l, w.name)"><span class="material-symbols-outlined text-[16px]">edit</span></button>
@@ -236,7 +301,7 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
                   </td>
                 </tr>
                 <tr v-if="openWard === `${l.name}|${w.name}`">
-                  <td colspan="6" class="pb-3">
+                  <td colspan="7" class="pb-3">
                     <div class="rounded-xl bg-surface-container-lowest p-3">
                       <p v-if="unitsLoading" class="text-xs text-outline">Loading polling units…</p>
                       <template v-else-if="wardUnits">

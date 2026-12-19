@@ -24,6 +24,13 @@ export type UnitStatus = {
   event_count: number;
   open_alerts: number;
   irev_mapped: boolean;
+  /** Elections held that day, and the unit as seen for each (shared reports plus its own). */
+  contest_codes?: string[];
+  contests?: Record<string, ContestView>;
+};
+
+export type ContestView = Pick<UnitStatus, "phase" | "phase_label" | "milestones" | "states" | "system" | "records" | "photos" | "result_sheet_votes" | "last_event_at"> & {
+  own_event_count: number;
 };
 
 export type UnitEvent = {
@@ -38,6 +45,8 @@ export type UnitEvent = {
   device_time: string | null;
   retracted: boolean;
   photo_ids?: string[];
+  contest?: string | null;
+  contest_label?: string | null;
 };
 
 export type SituationAlert = {
@@ -54,6 +63,8 @@ export type SituationAlert = {
   lga: string;
   ward: string;
   day: string | null;
+  contest?: string | null;
+  contest_label?: string | null;
   agent_name: string | null;
   severity: Severity;
   message: string;
@@ -69,7 +80,12 @@ export type SituationAlert = {
   notified_recipients: number | null;
 };
 
-export type UnitTimeline = { status: UnitStatus; events: UnitEvent[]; alerts: SituationAlert[] };
+export type UnitTimeline = {
+  status: UnitStatus;
+  events: UnitEvent[];
+  alerts: SituationAlert[];
+  contests?: { code: string; label: string; short: string; district_kind: string | null }[];
+};
 
 export type AggregateRow = {
   key: string;
@@ -244,9 +260,10 @@ export function useSituation() {
   const get = <T>(path: string, query?: Record<string, string>) => $fetch<T>(`${apiBase}${path}`, { headers: authHeaders(), query });
 
   return {
-    loadUnits: (q: { day?: string; lga?: string; ward?: string } = {}) => get<UnitStatus[]>("/admin/units/status", clean(q)),
+    loadUnits: (q: { day?: string; lga?: string; ward?: string; contest?: string } = {}) => get<UnitStatus[]>("/admin/units/status", clean(q)),
     loadTimeline: (code: string, day?: string) => get<UnitTimeline>(`/admin/units/${encodeURIComponent(code)}/timeline`, clean({ day })),
-    loadAggregates: (q: { level: "state" | "lga" | "ward" | "unit"; day?: string; lga?: string }) => get<AggregateRow[]>("/admin/units/aggregates", clean(q)),
+    loadAggregates: (q: { level: "state" | "lga" | "ward" | "unit"; day?: string; lga?: string; contest?: string }) =>
+      get<AggregateRow[]>("/admin/units/aggregates", clean(q)),
     loadAlerts: (q: { status?: string; severity?: string; desk?: string; source?: string; lga?: string; day?: string } = {}) =>
       get<SituationAlert[]>("/admin/situation/alerts", clean({ status: "open", ...q })),
     acknowledgeAlert: (id: string, note: string) =>

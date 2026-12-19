@@ -147,7 +147,7 @@
         </p>
         <ol class="mt-2 space-y-1.5 text-xs">
           <li v-for="r in report.unit_record" :key="r.id" class="border-l-2 pl-3" :class="r.withdrawn ? 'border-ui-border text-ui-muted line-through' : 'border-red-500/40'">
-            <span class="font-mono">{{ r.time_wat }}</span> · <span class="font-medium">{{ r.report }}</span><template v-if="r.detail">: {{ r.detail }}</template>
+            <span class="font-mono">{{ r.time_wat }}</span> · <span v-if="r.election" class="font-semibold">{{ r.election }}: </span><span class="font-medium">{{ r.report }}</span><template v-if="r.detail">: {{ r.detail }}</template>
             <span class="text-ui-muted"> — {{ r.by }}<template v-if="r.withdrawn"> (withdrawn)</template></span>
             <span v-if="r.note" class="block text-ui-muted">“{{ r.note }}”</span>
             <span v-for="ph in r.photos" :key="ph.id" class="block font-mono text-[10px] text-ui-muted">photo ({{ ph.kind }}) sha256 {{ ph.sha256 }}</span>
@@ -205,6 +205,7 @@ type TribunalReport = {
     id: string;
     time_wat: string;
     report: string;
+    election?: string | null;
     detail: string;
     note: string;
     by: string;
@@ -216,19 +217,28 @@ type TribunalReport = {
 
 const route = useRoute();
 
+function electionRows(e: Record<string, any>, tag = "") {
+  return [
+    { label: `${tag}EC8A sign-off`, value: e.ec8a_signature },
+    { label: `${tag}Collation sheet (EC8B) sign-off`, value: e.collation_signature },
+    { label: `${tag}Stamped duplicate EC8A received`, value: e.ec8a_duplicate_received },
+    { label: `${tag}Rejected ballots`, value: e.rejected_ballots },
+    { label: `${tag}IReV upload failure claimed`, value: e.irev_failure_claimed },
+    { label: `${tag}EC60E photos`, value: e.ec60e_photos },
+  ];
+}
 const legalRows = computed(() => {
   const l = report.value?.legal_actions || {};
+  // On a day with several elections, each has its own EC8A, sign-off, IReV upload and rejected ballots.
+  const perElection = l.elections
+    ? Object.entries(l.elections as Record<string, Record<string, any>>).flatMap(([name, e]) => electionRows(e, `${name}: `))
+    : electionRows(l);
   return [
-    { label: "EC8A sign-off", value: l.ec8a_signature },
-    { label: "Collation sheet (EC8B) sign-off", value: l.collation_signature },
-    { label: "Stamped duplicate EC8A received", value: l.ec8a_duplicate_received },
+    ...perElection,
     { label: "BVAS accredited count at close", value: l.bvas_accredited_final },
-    { label: "Rejected ballots", value: l.rejected_ballots },
-    { label: "IReV upload failure claimed", value: l.irev_failure_claimed },
     { label: "Objections lodged", value: l.objections || [] },
     { label: "Offences reported to security", value: l.offences_reported || [] },
     { label: "Handed to the legal team", value: l.handed_to_legal_team || [] },
-    { label: "EC60E photos", value: l.ec60e_photos },
   ];
 });
 const config = useRuntimeConfig();

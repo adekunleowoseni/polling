@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { apiError, type ElectionDay } from "~/composables/useFieldOps";
+import { apiError, CONTESTS, type ElectionDay } from "~/composables/useFieldOps";
 
 definePageMeta({ layout: "admin" });
 
@@ -13,7 +13,27 @@ const loading = ref(true);
 const message = ref("");
 const error = ref("");
 const busy = ref<string | null>(null);
-const form = reactive({ date: "", label: "", report_by: "07:30", polls_open: "08:30", polls_close: "14:30", scope: "organization" });
+const form = reactive({ date: "", label: "", report_by: "07:30", polls_open: "08:30", polls_close: "14:30", scope: "organization", contests: [] as string[] });
+
+function toggleFormContest(code: string) {
+  form.contests = form.contests.includes(code) ? form.contests.filter((c) => c !== code) : [...form.contests, code];
+}
+
+async function toggleDayContest(day: ElectionDay, code: string) {
+  const current = day.contests.map((c) => c.code);
+  const next = current.includes(code) ? current.filter((c) => c !== code) : [...current, code];
+  error.value = "";
+  busy.value = day.id;
+  try {
+    const updated = await updateElectionDay(day.id, { contests: next });
+    days.value = days.value.map((d) => (d.id === day.id ? updated : d));
+    message.value = "Saved.";
+  } catch (e) {
+    error.value = apiError(e, "Could not save.");
+  } finally {
+    busy.value = null;
+  }
+}
 
 async function refresh() {
   try {
@@ -34,6 +54,7 @@ async function add() {
     message.value = `${form.date} added.`;
     form.date = "";
     form.label = "";
+    form.contests = [];
     await refresh();
   } catch (e) {
     error.value = apiError(e, "Could not add the day.");
@@ -42,7 +63,7 @@ async function add() {
   }
 }
 
-async function save(day: ElectionDay, field: keyof ElectionDay, value: string) {
+async function save(day: ElectionDay, field: "date" | "label" | "report_by" | "polls_open" | "polls_close", value: string) {
   if (!value || value === day[field]) return;
   error.value = "";
   busy.value = day.id;
@@ -100,7 +121,8 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
       <p class="mt-1 max-w-3xl text-sm text-outline">
         Dates and times (West Africa Time) for your organization's elections. On these days the clock rules run (late
         opening, agent not at unit…) and agents who mark attendance after the report-by time are counted late.
-        Platform-wide days apply to every organization.
+        Platform-wide days apply to every organization. Tick the elections held each day: agents then report each
+        election's count, EC8A and collation separately, and results add up by the right district.
       </p>
     </div>
 
@@ -113,7 +135,22 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
       <label v-if="isSuperAdmin" class="flex flex-col gap-1"><span :class="capsLabel">Applies to</span>
         <select v-model="form.scope" class="ui-input h-10"><option value="organization">This organization</option><option value="platform">Every organization</option></select>
       </label>
-      <button type="submit" class="h-10 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white disabled:opacity-60" :disabled="busy === 'add'">Add day</button>
+      <fieldset class="flex w-full flex-wrap items-center gap-2">
+        <legend :class="capsLabel" class="mb-1">Elections held that day</legend>
+        <button
+          v-for="c in CONTESTS"
+          :key="c.code"
+          type="button"
+          role="checkbox"
+          :aria-checked="form.contests.includes(c.code)"
+          class="rounded-full border px-3 py-1.5 text-xs font-semibold"
+          :class="form.contests.includes(c.code) ? 'border-deep-navy bg-deep-navy text-pure-white' : 'border-outline-variant text-on-surface'"
+          @click="toggleFormContest(c.code)"
+        >
+          {{ c.label }}
+        </button>
+        <button type="submit" class="ml-auto h-10 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white disabled:opacity-60" :disabled="busy === 'add'">Add day</button>
+      </fieldset>
     </form>
     <p v-if="message" class="text-sm text-action-green" role="status">{{ message }}</p>
     <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -123,7 +160,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
     <div v-else :class="card" class="overflow-x-auto">
       <table class="w-full min-w-[46rem] text-left text-sm">
         <thead class="bg-surface-container-low text-[11px] uppercase tracking-wide text-outline">
-          <tr><th class="px-4 py-2">Date</th><th class="px-3 py-2">Label</th><th class="px-3 py-2">Report by</th><th class="px-3 py-2">Polls open</th><th class="px-3 py-2">Polls close</th><th class="px-3 py-2">Applies to</th><th class="px-3 py-2" /></tr>
+          <tr><th class="px-4 py-2">Date</th><th class="px-3 py-2">Label and elections</th><th class="px-3 py-2">Report by</th><th class="px-3 py-2">Polls open</th><th class="px-3 py-2">Polls close</th><th class="px-3 py-2">Applies to</th><th class="px-3 py-2" /></tr>
         </thead>
         <tbody class="divide-y divide-outline-variant/20">
           <tr v-for="d in days" :key="d.id" :class="d.date < todayIso ? 'opacity-60' : ''">
@@ -132,7 +169,32 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
               <span v-else class="font-semibold">{{ d.date }}</span>
               <span v-if="d.date === todayIso" class="ml-1 rounded-full bg-action-green/15 px-2 py-0.5 text-[10px] font-bold text-action-green">Today</span>
             </td>
-            <td class="px-3 py-2"><input v-if="d.editable" type="text" :value="d.label" maxlength="80" class="ui-input h-9 min-w-[13rem]" aria-label="Label" @change="save(d, 'label', ($event.target as HTMLInputElement).value)" /><span v-else>{{ d.label || "—" }}</span></td>
+            <td class="px-3 py-2">
+              <input v-if="d.editable" type="text" :value="d.label" maxlength="80" class="ui-input h-9 min-w-[13rem]" aria-label="Label" @change="save(d, 'label', ($event.target as HTMLInputElement).value)" />
+              <span v-else>{{ d.label || "—" }}</span>
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                <template v-if="d.editable">
+                  <button
+                    v-for="c in CONTESTS"
+                    :key="c.code"
+                    type="button"
+                    role="checkbox"
+                    :aria-checked="d.contests.some((x) => x.code === c.code)"
+                    :aria-label="c.label"
+                    :disabled="busy === d.id"
+                    class="rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                    :class="d.contests.some((x) => x.code === c.code) ? 'border-deep-navy bg-deep-navy text-pure-white' : 'border-outline-variant text-outline'"
+                    @click="toggleDayContest(d, c.code)"
+                  >
+                    {{ c.short }}
+                  </button>
+                </template>
+                <template v-else>
+                  <span v-for="c in d.contests" :key="c.code" class="rounded-full bg-deep-navy px-2 py-0.5 text-[11px] font-semibold text-pure-white">{{ c.label }}</span>
+                </template>
+                <span v-if="!d.contests.length" class="text-[11px] text-outline">One election (not named)</span>
+              </div>
+            </td>
             <td v-for="f in (['report_by', 'polls_open', 'polls_close'] as const)" :key="f" class="px-3 py-2">
               <input v-if="d.editable" type="time" :value="d[f]" class="ui-input h-9" :aria-label="f" @change="save(d, f, ($event.target as HTMLInputElement).value)" />
               <span v-else class="font-mono">{{ d[f] }}</span>

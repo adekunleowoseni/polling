@@ -716,6 +716,23 @@
                 </option>
               </select>
             </label>
+            <fieldset v-if="resultContests.length" class="block sm:col-span-2">
+              <legend class="text-xs text-ui-muted">Which election are these votes for?</legend>
+              <div class="mt-1 flex flex-wrap gap-2">
+                <button
+                  v-for="c in resultContests"
+                  :key="c.code"
+                  type="button"
+                  role="radio"
+                  :aria-checked="resultForm.contest === c.code"
+                  class="rounded-full border px-3 py-1.5 text-sm font-semibold"
+                  :class="resultForm.contest === c.code ? 'border-deep-navy bg-deep-navy text-pure-white' : 'border-outline-variant'"
+                  @click="resultForm.contest = c.code"
+                >
+                  {{ c.label }}
+                </button>
+              </div>
+            </fieldset>
             <div v-if="selectedResultUnit" class="rounded-lg border border-ui-border/40 bg-ui-elevated/30 p-3 sm:col-span-2">
               <p class="text-xs text-ui-muted">People already counted at this unit</p>
               <p class="mt-1 text-xl font-bold text-ui-text">
@@ -810,6 +827,23 @@
                 </option>
               </select>
             </label>
+            <fieldset v-if="resultContests.length" class="block sm:col-span-2">
+              <legend class="text-xs text-ui-muted">Which election is this EC8A for?</legend>
+              <div class="mt-1 flex flex-wrap gap-2">
+                <button
+                  v-for="c in resultContests"
+                  :key="c.code"
+                  type="button"
+                  role="radio"
+                  :aria-checked="resultSheetForm.contest === c.code"
+                  class="rounded-full border px-3 py-1.5 text-sm font-semibold"
+                  :class="resultSheetForm.contest === c.code ? 'border-deep-navy bg-deep-navy text-pure-white' : 'border-outline-variant'"
+                  @click="resultSheetForm.contest = c.code"
+                >
+                  {{ c.label }}
+                </button>
+              </div>
+            </fieldset>
             <label class="block sm:col-span-2">
               <span class="text-xs text-ui-muted">Photo of the result sheet (EC8A)</span>
               <input
@@ -1172,6 +1206,7 @@ type AgentVoteResult = {
 
 const resultForm = reactive({
   code: "",
+  contest: "",
   votes: 0,
 });
 const myResults = ref<AgentVoteResult[]>([]);
@@ -1199,15 +1234,27 @@ type AgentResultSheet = {
 
 const resultSheetForm = reactive<{
   code: string;
+  contest: string;
   votes: number;
   accredited_voters: number | null;
   registered_voters: number | null;
 }>({
   code: "",
+  contest: "",
   votes: 0,
   accredited_voters: null,
   registered_voters: null,
 });
+// Elections results reported now belong to (today's, or the day just past): one EC8A each.
+const resultContests = ref<{ code: string; label: string }[]>([]);
+async function loadResultContests() {
+  try {
+    const d = await $fetch<{ results_contests: { code: string; label: string }[] }>(`${apiBase}/agents/me/election-day`, { headers: authHeaders() });
+    resultContests.value = d.results_contests || [];
+  } catch {
+    resultContests.value = [];
+  }
+}
 const resultSheetPhoto = ref<File | null>(null);
 const resultSheetFileInput = ref<HTMLInputElement | null>(null);
 const savingResultSheet = ref(false);
@@ -1400,6 +1447,7 @@ onMounted(async () => {
   await applyAgentLocation();
   await Promise.all([
     loadUnits(),
+    loadResultContests(),
     loadDataCredits(),
     loadDataQuota(),
     loadAirtimeCredits(),
@@ -1441,12 +1489,16 @@ async function loadMyResults() {
 async function saveResult() {
   resultMessage.value = "";
   resultError.value = "";
+  if (resultContests.value.length && !resultForm.contest) {
+    resultError.value = "Choose which election these votes are for.";
+    return;
+  }
   savingResult.value = true;
   try {
     const res = await $fetch<AgentVoteResult>(`${apiBase}/agents/me/results`, {
       method: "PUT",
       headers: authHeaders(),
-      body: { code: resultForm.code, votes: resultForm.votes },
+      body: { code: resultForm.code, votes: resultForm.votes, contest: resultForm.contest || undefined },
     });
     resultMessage.value = `Saved ${res.votes.toLocaleString()} vote(s) for ${res.polling_unit_name}.`;
     await loadMyResults();
@@ -1494,6 +1546,10 @@ async function saveResultSheet() {
     resultSheetError.value = "Choose a polling unit.";
     return;
   }
+  if (resultContests.value.length && !resultSheetForm.contest) {
+    resultSheetError.value = "Choose which election this EC8A is for.";
+    return;
+  }
   if (!resultSheetPhoto.value) {
     resultSheetError.value = "Attach a photo of the result sheet.";
     return;
@@ -1503,6 +1559,7 @@ async function saveResultSheet() {
     const position = await getPositionBestEffort();
     const formData = new FormData();
     formData.append("code", resultSheetForm.code);
+    if (resultSheetForm.contest) formData.append("contest", resultSheetForm.contest);
     formData.append("votes", String(resultSheetForm.votes));
     if (resultSheetForm.accredited_voters !== null) {
       formData.append("accredited_voters", String(resultSheetForm.accredited_voters));

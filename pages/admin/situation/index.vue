@@ -11,6 +11,7 @@ import {
   type UnitStatus,
   type UnitTimeline,
 } from "~/composables/useSituation";
+import type { Contest } from "~/composables/useFieldOps";
 
 definePageMeta({ layout: "admin" });
 
@@ -18,6 +19,11 @@ const route = useRoute();
 const router = useRouter();
 const { requireAdmin } = useAdminAuth();
 const { loadUnits, loadAggregates, loadTimeline, loadUnitPhotoUrl } = useSituation();
+const { loadElectionDays } = useFieldOps();
+// The unit whose timeline is open (declared first: the watchers below read them straight away).
+const selected = ref<string | null>(String(route.query.unit || "") || null);
+const timeline = ref<UnitTimeline | null>(null);
+const timelineLoading = ref(false);
 const photoUrls = ref<Record<string, string>>({});
 async function showPhotos(ids: string[] | undefined) {
   for (const id of ids || []) {
@@ -35,8 +41,16 @@ watch(
     for (const e of events || []) void showPhotos(e.photo_ids);
   },
 );
-const legal = computed(() => {
+// In the unit panel: which election's view to show ("" = the unit as a whole).
+const drawerContest = ref("");
+const drawerStatus = computed(() => {
   const s = timeline.value?.status;
+  if (!s) return null;
+  const view = drawerContest.value ? s.contests?.[drawerContest.value] : undefined;
+  return view ? { ...s, ...view } : s;
+});
+const legal = computed(() => {
+  const s = drawerStatus.value;
   if (!s) return null;
   const v = (k: string) => s.states?.[k]?.value;
   return {
@@ -73,6 +87,21 @@ const pu = ref(String(route.query.pu || ""));
 const search = ref(String(route.query.q || ""));
 const only = ref<"" | "alerts" | "silent" | "bvas">((route.query.only as "" | "alerts" | "silent" | "bvas") || "");
 const live = ref(route.query.live !== "0");
+// Election shown in the table and totals ("" = the unit as a whole), and the day's elections.
+const contest = ref(String(route.query.contest || ""));
+const dayContests = ref<Contest[]>([]);
+let electionDays: Awaited<ReturnType<typeof loadElectionDays>> | null = null;
+async function loadDayContests() {
+  try {
+    electionDays ??= await loadElectionDays();
+    const forDay = electionDays.filter((d) => d.date === day.value);
+    const entry = forDay.find((d) => d.scope === "organization") ?? forDay[0];
+    dayContests.value = entry?.contests ?? [];
+  } catch {
+    dayContests.value = [];
+  }
+  if (contest.value && !dayContests.value.some((c) => c.code === contest.value)) contest.value = "";
+}
 
 const units = ref<UnitStatus[]>([]);
 const aggregates = ref<AggregateRow[]>([]);
@@ -80,12 +109,10 @@ const loading = ref(true);
 const loadError = ref("");
 const lastLoaded = ref<Date | null>(null);
 
-const selected = ref<string | null>(String(route.query.unit || "") || null);
-const timeline = ref<UnitTimeline | null>(null);
-const timelineLoading = ref(false);
 
-watch([day, level, state, lga, ward, pu, search, only, live, selected], () => {
+watch([day, level, state, lga, ward, pu, search, only, live, selected, contest], () => {
   const query: Record<string, string> = {};
+  if (contest.value) query.contest = contest.value;
   if (day.value !== todayWat()) query.day = day.value;
   if (level.value !== "lga") query.level = level.value;
   if (state.value) query.state = state.value;
@@ -98,7 +125,8 @@ watch([day, level, state, lga, ward, pu, search, only, live, selected], () => {
   if (selected.value) query.unit = selected.value;
   void router.replace({ query });
 });
-watch([day, level], () => void refresh());
+watch(day, () => void loadDayContests());
+watch([day, level, contest], () => void refresh());
 // A narrower choice that no longer fits the wider one is cleared.
 watch(state, () => {
   if (lga.value && !lgaOptions.value.includes(lga.value)) lga.value = "";
@@ -165,7 +193,8 @@ const aggVisible = computed(() =>
 async function refresh() {
   loadError.value = "";
   try {
-    const [u, a] = await Promise.all([loadUnits({ day: day.value }), loadAggregates({ level: level.value, day: day.value })]);
+    const q = { day: day.value, contest: contest.value || undefined };
+    const [u, a] = await Promise.all([loadUnits(q), loadAggregates({ level: level.value, ...q })]);
     units.value = u;
     aggregates.value = a;
     lastLoaded.value = new Date();
@@ -182,6 +211,10 @@ async function openUnit(code: string, quiet = false) {
   if (!quiet) timelineLoading.value = true;
   try {
     timeline.value = await loadTimeline(code, day.value);
+    const codes = timeline.value.status.contest_codes || [];
+    if (!quiet || (drawerContest.value && !codes.includes(drawerContest.value))) {
+      drawerContest.value = codes.includes(contest.value) ? contest.value : (codes[0] ?? "");
+    }
   } catch {
     if (!quiet) timeline.value = null;
   } finally {
@@ -239,6 +272,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
 onMounted(() => {
   if (!requireAdmin(route.fullPath)) return;
   activeTab.value = "votes";
+  void loadDayContests();
   void refresh();
   if (selected.value) void openUnit(selected.value);
 });
@@ -289,6 +323,36 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
           Refresh
         </button>
       </div>
+    </div>
+
+    <!-- Elections held that day -->
+    <div v-if="dayContests.length" :class="card" class="flex flex-wrap items-center gap-2 p-3" role="tablist" aria-label="Election">
+      <span :class="capsLabel" class="mr-1">Election</span>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="!contest"
+        class="rounded-full px-3 py-1.5 text-xs font-semibold"
+        :class="!contest ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'"
+        @click="contest = ''"
+      >
+        Whole unit
+      </button>
+      <button
+        v-for="c in dayContests"
+        :key="c.code"
+        type="button"
+        role="tab"
+        :aria-selected="contest === c.code"
+        class="rounded-full px-3 py-1.5 text-xs font-semibold"
+        :class="contest === c.code ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'"
+        @click="contest = c.code"
+      >
+        {{ c.label }}
+      </button>
+      <span class="text-xs text-outline">
+        {{ contest ? "Counting, result, EC8A, IReV and collation for this election; arrival, BVAS and voting are shared." : "Arrival, BVAS, staffing and voting. Pick an election for its count and result." }}
+      </span>
     </div>
 
     <!-- Filters -->
@@ -544,12 +608,26 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
           </button>
         </div>
         <div v-if="timelineLoading" class="space-y-3 p-5"><div v-for="n in 6" :key="n" class="h-8 animate-pulse rounded bg-surface-container-high" /></div>
-        <div v-else-if="timeline" class="flex flex-col gap-5 p-5">
+        <div v-else-if="timeline && drawerStatus" class="flex flex-col gap-5 p-5">
+          <div v-if="timeline.contests?.length" class="flex flex-wrap gap-1.5" role="tablist" aria-label="Election">
+            <button
+              v-for="c in [{ code: '', short: 'Whole unit' }, ...timeline.contests]"
+              :key="c.code"
+              type="button"
+              role="tab"
+              :aria-selected="drawerContest === c.code"
+              class="rounded-full px-3 py-1 text-xs font-semibold"
+              :class="drawerContest === c.code ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface'"
+              @click="drawerContest = c.code"
+            >
+              {{ c.short }}
+            </button>
+          </div>
           <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">Now</p><p class="mt-1 font-semibold">{{ timeline.status.suspended ? "Voting suspended" : timeline.status.phase_label || "No report yet" }}</p></div>
+            <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">Now</p><p class="mt-1 font-semibold">{{ timeline.status.suspended ? "Voting suspended" : drawerStatus.phase_label || "No report yet" }}</p></div>
             <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">BVAS present / working</p><p class="mt-1 font-semibold">{{ yesNo(stateValue(timeline.status, "bvas_present")) }} / {{ yesNo(stateValue(timeline.status, "bvas_working")) }}</p></div>
             <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">Officials / security</p><p class="mt-1 font-semibold">{{ stateValue(timeline.status, "officials_present") ?? "—" }} / {{ yesNo(stateValue(timeline.status, "security_present")) }}</p></div>
-            <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">IReV</p><p class="mt-1 font-semibold">{{ timeline.status.system?.irev_upload_seen ? `Seen ${timeText(timeline.status.system.irev_upload_seen.first_at)}` : timeline.status.irev_mapped ? "Not seen yet" : "Unit not mapped" }}</p></div>
+            <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">IReV</p><p class="mt-1 font-semibold">{{ drawerStatus.system?.irev_upload_seen ? `Seen ${timeText(drawerStatus.system.irev_upload_seen.first_at)}` : !timeline.status.irev_mapped ? "Unit not mapped" : timeline.contests?.length && !drawerContest ? "Per election" : "Not seen yet" }}</p></div>
           </div>
 
           <div v-if="legal" class="grid grid-cols-2 gap-2 text-xs">
@@ -586,6 +664,7 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
             <h3 class="mb-2 text-sm font-bold text-on-surface">Alerts</h3>
             <ul class="space-y-1.5 text-xs">
               <li v-for="a in timeline.alerts" :key="a.id" class="rounded-lg border-l-4 px-3 py-2" :class="a.severity === 'critical' ? 'border-error bg-error/5' : 'border-amber-500 bg-amber-500/5'">
+                <span v-if="a.contest_label" class="mr-1 rounded bg-deep-navy px-1.5 py-0.5 text-[10px] font-bold text-pure-white">{{ a.contest_label }}</span>
                 <span class="font-semibold">{{ a.rule_name }}</span> · {{ a.desk_label }} · {{ timeText(a.created_at) }}
                 <span class="ml-1 text-outline">({{ a.status }})</span>
                 <p>{{ a.message }}</p>
@@ -601,7 +680,8 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
                 <span class="absolute -left-[5px] mt-1 h-2.5 w-2.5 rounded-full" :class="e.actor === 'system' ? 'bg-primary' : e.retracted ? 'bg-outline' : 'bg-electric-pink'" />
                 <p :class="e.retracted ? 'text-outline line-through' : 'text-on-surface'">
                   <span class="font-mono">{{ new Date(e.received_at).toLocaleTimeString(undefined, { timeZone: WAT_ZONE }) }}</span>
-                  · <span class="font-semibold">{{ e.label }}</span><template v-if="eventValueText(e.type, e.value)">: {{ eventValueText(e.type, e.value) }}</template>
+                  · <span v-if="e.contest_label" class="rounded bg-deep-navy px-1 py-px text-[10px] font-bold text-pure-white">{{ e.contest_label }}</span>
+                  <span class="font-semibold">{{ e.label }}</span><template v-if="eventValueText(e.type, e.value)">: {{ eventValueText(e.type, e.value) }}</template>
                 </p>
                 <p class="text-[11px] text-outline">
                   {{ e.actor === "system" ? "Recorded by the system" : e.agent_name || "Agent" }}
