@@ -17,7 +17,41 @@ definePageMeta({ layout: "admin" });
 const route = useRoute();
 const router = useRouter();
 const { requireAdmin } = useAdminAuth();
-const { loadUnits, loadAggregates, loadTimeline } = useSituation();
+const { loadUnits, loadAggregates, loadTimeline, loadUnitPhotoUrl } = useSituation();
+const photoUrls = ref<Record<string, string>>({});
+async function showPhotos(ids: string[] | undefined) {
+  for (const id of ids || []) {
+    if (photoUrls.value[id]) continue;
+    try {
+      photoUrls.value = { ...photoUrls.value, [id]: await loadUnitPhotoUrl(id) };
+    } catch {
+      // A missing photo just doesn't show.
+    }
+  }
+}
+watch(
+  () => timeline.value?.events,
+  (events) => {
+    for (const e of events || []) void showPhotos(e.photo_ids);
+  },
+);
+const legal = computed(() => {
+  const s = timeline.value?.status;
+  if (!s) return null;
+  const v = (k: string) => s.states?.[k]?.value;
+  return {
+    ec8a: v("ec8a_signature"),
+    ec8b: v("collation_signature"),
+    duplicate: v("ec8a_duplicate_received"),
+    bvasFinal: v("bvas_accredited_final") as number | undefined,
+    sheetVotes: s.result_sheet_votes,
+    rejected: v("rejected_ballots") as Record<string, number | boolean> | undefined,
+    objections: s.records?.objection?.length || 0,
+    unrecorded: (s.records?.objection || []).filter((r) => r.value.noted_in_record === false).length,
+    offences: s.records?.crime_reported?.length || 0,
+    handovers: s.records?.legal_handover?.length || 0,
+  };
+});
 const { activeTab, setTab } = useAdminShell();
 
 const todayWat = () => new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
@@ -446,6 +480,36 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
             <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">IReV</p><p class="mt-1 font-semibold">{{ timeline.status.system?.irev_upload_seen ? `Seen ${timeText(timeline.status.system.irev_upload_seen.first_at)}` : timeline.status.irev_mapped ? "Not seen yet" : "Unit not mapped" }}</p></div>
           </div>
 
+          <div v-if="legal" class="grid grid-cols-2 gap-2 text-xs">
+            <div class="rounded-xl bg-surface-container-low p-3">
+              <p :class="capsLabel">EC8A / collation sheet</p>
+              <p class="mt-1 font-semibold" :class="String(legal.ec8a).startsWith('declined') || String(legal.ec8b).startsWith('declined') ? 'text-error' : ''">
+                {{ eventValueText("ec8a_signature", legal.ec8a) || "—" }} / {{ eventValueText("collation_signature", legal.ec8b) || "—" }}
+              </p>
+            </div>
+            <div class="rounded-xl bg-surface-container-low p-3">
+              <p :class="capsLabel">Duplicate EC8A</p>
+              <p class="mt-1 font-semibold" :class="legal.duplicate === false ? 'text-error' : ''">{{ yesNo(legal.duplicate) }}</p>
+            </div>
+            <div class="rounded-xl bg-surface-container-low p-3">
+              <p :class="capsLabel">BVAS at close / EC8A votes</p>
+              <p class="mt-1 font-semibold" :class="legal.bvasFinal != null && legal.sheetVotes != null && legal.sheetVotes > legal.bvasFinal ? 'text-error' : ''">
+                {{ legal.bvasFinal ?? "—" }} / {{ legal.sheetVotes ?? "—" }}
+              </p>
+            </div>
+            <div class="rounded-xl bg-surface-container-low p-3">
+              <p :class="capsLabel">Rejected ballots</p>
+              <p class="mt-1 font-semibold">{{ legal.rejected ? eventValueText("rejected_ballots", legal.rejected) : "—" }}</p>
+            </div>
+            <div class="col-span-2 rounded-xl bg-surface-container-low p-3">
+              <p :class="capsLabel">Objections · offences · hand-overs</p>
+              <p class="mt-1 font-semibold">
+                {{ legal.objections }} objection{{ legal.objections === 1 ? "" : "s" }}<span v-if="legal.unrecorded" class="text-error"> ({{ legal.unrecorded }} not recorded)</span>
+                · {{ legal.offences }} offence{{ legal.offences === 1 ? "" : "s" }} reported · {{ legal.handovers }} hand-over{{ legal.handovers === 1 ? "" : "s" }} to legal
+              </p>
+            </div>
+          </div>
+
           <div v-if="timeline.alerts.length">
             <h3 class="mb-2 text-sm font-bold text-on-surface">Alerts</h3>
             <ul class="space-y-1.5 text-xs">
@@ -473,6 +537,12 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
                   <template v-if="deviceSkew(e)"> · {{ deviceSkew(e) }}</template>
                   <template v-if="e.note"> · “{{ e.note }}”</template>
                 </p>
+                <div v-if="e.photo_ids?.length" class="mt-1 flex flex-wrap gap-1.5">
+                  <a v-for="pid in e.photo_ids" :key="pid" :href="photoUrls[pid]" target="_blank" rel="noopener" class="block">
+                    <img v-if="photoUrls[pid]" :src="photoUrls[pid]" alt="Photo attached to this report" class="h-16 w-16 rounded-lg object-cover" />
+                    <span v-else class="flex h-16 w-16 items-center justify-center rounded-lg bg-surface-container-high text-[10px] text-outline">Photo</span>
+                  </a>
+                </div>
               </li>
             </ol>
           </div>

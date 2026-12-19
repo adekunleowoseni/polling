@@ -17,6 +17,9 @@ export type UnitStatus = {
   milestones: Record<string, { first_at: string; last_at: string; count: number }>;
   states: Record<string, { value: unknown; at: string }>;
   system: Record<string, { first_at: string }>;
+  records?: Record<string, { id: string; value: Record<string, unknown>; at: string; note: string }[]>;
+  photos?: Record<string, string[]>;
+  result_sheet_votes?: number | null;
   last_event_at: string | null;
   event_count: number;
   open_alerts: number;
@@ -34,6 +37,7 @@ export type UnitEvent = {
   received_at: string;
   device_time: string | null;
   retracted: boolean;
+  photo_ids?: string[];
 };
 
 export type SituationAlert = {
@@ -140,6 +144,41 @@ export const PRESENT_LABELS: Record<string, string> = {
   media: "Media",
 };
 
+export const SIGNATURE_LABELS: Record<string, string> = {
+  signed: "Signed",
+  declined: "Declined to sign",
+  declined_recorded: "Declined, objection recorded",
+};
+export const OBJECTION_AGAINST: Record<string, string> = {
+  presiding_officer: "presiding officer",
+  apo: "assistant presiding officer",
+  collation_officer: "collation officer",
+  returning_officer: "returning officer",
+};
+export const OBJECTION_GROUNDS: Record<string, string> = {
+  unaccredited_voting: "Unaccredited voting allowed",
+  miscount: "Ballots miscounted",
+  overvoting_not_cancelled: "Refused to cancel over-voting",
+  wrongful_rejection: "Valid ballots wrongly rejected",
+  figures_altered: "Figures altered on the result sheet",
+  procedure: "Other breach of procedure",
+};
+export const OFFENCE_LABELS: Record<string, string> = {
+  vote_buying: "Vote buying",
+  snatching: "Ballot box snatching",
+  intimidation: "Voter intimidation",
+  violence: "Violence",
+  other: "Other offence",
+};
+export const SIGNAL_LABELS: Record<string, string> = { none: "no signal", weak: "weak signal", good: "good signal" };
+export const HANDOVER_LABELS: Record<string, string> = {
+  ec8a_duplicate: "Duplicate EC8A",
+  incident_log: "Incident log",
+  photos: "Photos",
+  videos: "Videos",
+  witness_statement: "Signed witness statement",
+};
+
 export const PARAM_LABELS: Record<string, string> = {
   minutes: "Minutes",
   time: "Time (WAT)",
@@ -153,6 +192,26 @@ export function eventValueText(type: string, value: unknown): string {
   if (type === "collation_status") return COLLATION_LABELS[String(value)] ?? String(value);
   if (type === "collation_present" && Array.isArray(value)) {
     return value.length ? value.map((v) => PRESENT_LABELS[String(v)] ?? String(v)).join(", ") : "Nobody";
+  }
+  if (type === "ec8a_signature" || type === "collation_signature") return SIGNATURE_LABELS[String(value)] ?? String(value);
+  if (typeof value === "object") {
+    const v = value as Record<string, any>;
+    if (type === "objection") {
+      return `${OBJECTION_GROUNDS[v.ground] ?? v.ground}, against the ${OBJECTION_AGAINST[v.against] ?? v.against}; ${v.noted_in_record ? "noted in the record" : "NOT noted in the record"}`;
+    }
+    if (type === "rejected_ballots") {
+      const base = `${v.total} rejected, ${v.ours_wrongly_rejected} of ours wrongly`;
+      return v.ours_wrongly_rejected ? `${base}; ${v.endorsed ? "endorsed \"rejected, but objected to\"" : "NOT endorsed"}` : base;
+    }
+    if (type === "irev_failure_claimed") return `Agent had ${SIGNAL_LABELS[v.signal] ?? v.signal}`;
+    if (type === "crime_reported") {
+      return [OFFENCE_LABELS[v.offence] ?? v.offence, v.police_alerted ? "security alerted" : "security NOT alerted", v.officer && `officer ${v.officer}`, v.report_ref && `report ${v.report_ref}`]
+        .filter(Boolean)
+        .join("; ");
+    }
+    if (type === "legal_handover") {
+      return `${(v.documents || []).map((d: string) => HANDOVER_LABELS[d] ?? d).join(", ")}; received by ${v.received_by}`;
+    }
   }
   return String(value);
 }
@@ -193,6 +252,9 @@ export function useSituation() {
     updateRule: (id: string, body: { enabled?: boolean; desk?: string; params?: Record<string, number | string> }) =>
       $fetch<Rule>(`${apiBase}/admin/situation/rules/${encodeURIComponent(id)}`, { method: "PATCH", headers: authHeaders(), body }),
     loadConfig: () => get<SituationConfig>("/admin/situation/config"),
+    /** Report photos need the admin header, so they are fetched as blob URLs. */
+    loadUnitPhotoUrl: async (photoId: string) =>
+      URL.createObjectURL(await $fetch<Blob>(`${apiBase}/admin/units/photos/${encodeURIComponent(photoId)}`, { headers: authHeaders(), responseType: "blob" })),
     saveConfig: (election_day: string | null) =>
       $fetch<SituationConfig>(`${apiBase}/admin/situation/config`, { method: "PUT", headers: authHeaders(), body: { election_day } }),
   };

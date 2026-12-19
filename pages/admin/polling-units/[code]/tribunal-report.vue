@@ -31,6 +31,27 @@
         No irregularities flagged for this unit at time of generation.
       </p>
 
+      <section v-if="report.legal_actions && Object.keys(report.legal_actions).length">
+        <h2 class="font-semibold">Legal actions at the unit</h2>
+        <p class="mt-0.5 text-xs text-ui-muted">From our agent's server-stamped reports on {{ report.legal_actions.day }}.</p>
+        <table class="mt-2 w-full text-left text-xs">
+          <tbody>
+            <tr v-for="row in legalRows" :key="row.label" class="border-b border-ui-border/20">
+              <th class="w-1/3 py-1.5 pr-3 font-medium text-ui-muted">{{ row.label }}</th>
+              <td class="py-1.5">
+                <template v-if="Array.isArray(row.value)">
+                  <span v-if="!row.value.length" class="text-ui-muted">None</span>
+                  <ul v-else class="list-inside list-disc">
+                    <li v-for="(item, idx) in row.value" :key="idx">{{ item }}</li>
+                  </ul>
+                </template>
+                <template v-else>{{ row.value ?? "Not reported" }}</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
       <section>
         <h2 class="font-semibold">Figures at a glance</h2>
         <table class="mt-2 w-full text-left text-xs">
@@ -101,6 +122,11 @@
               <span class="text-ui-muted">({{ formatWhen(ws.submitted_at) }})</span>
             </p>
             <p class="mt-1 whitespace-pre-wrap">{{ ws.narrative }}</p>
+            <p v-if="ws.attested_name" class="mt-2 text-[11px] text-ui-muted">
+              Attested by <span class="font-semibold text-ui-text">{{ ws.attested_name }}</span>, physically present at the unit,
+              {{ formatWhen(ws.attested_at || ws.submitted_at) }}.
+            </p>
+            <p v-else class="mt-2 text-[11px] text-ui-muted">Not attested.</p>
             <div v-if="ws.people_present.length" class="mt-2">
               <p class="text-[10px] font-semibold uppercase tracking-wide text-ui-muted">Others present</p>
               <ul class="mt-1 list-inside list-disc">
@@ -111,6 +137,22 @@
             </div>
           </li>
         </ul>
+      </section>
+
+      <section v-if="report.unit_record?.length">
+        <h2 class="font-semibold">Unit record ({{ report.unit_record.length }} reports)</h2>
+        <p class="mt-0.5 text-xs text-ui-muted">
+          Every report from the unit, as received by the server (West Africa Time). Withdrawn reports are kept and marked.
+          Photo fingerprints are SHA-256 hashes committed to the evidence ledger.
+        </p>
+        <ol class="mt-2 space-y-1.5 text-xs">
+          <li v-for="r in report.unit_record" :key="r.id" class="border-l-2 pl-3" :class="r.withdrawn ? 'border-ui-border text-ui-muted line-through' : 'border-red-500/40'">
+            <span class="font-mono">{{ r.time_wat }}</span> · <span class="font-medium">{{ r.report }}</span><template v-if="r.detail">: {{ r.detail }}</template>
+            <span class="text-ui-muted"> — {{ r.by }}<template v-if="r.withdrawn"> (withdrawn)</template></span>
+            <span v-if="r.note" class="block text-ui-muted">“{{ r.note }}”</span>
+            <span v-for="ph in r.photos" :key="ph.id" class="block font-mono text-[10px] text-ui-muted">photo ({{ ph.kind }}) sha256 {{ ph.sha256 }}</span>
+          </li>
+        </ol>
       </section>
     </article>
   </div>
@@ -137,6 +179,8 @@ type WitnessStatement = {
   narrative: string;
   people_present: WitnessPersonPresent[];
   submitted_at: string;
+  attested_name?: string | null;
+  attested_at?: string | null;
 };
 
 type TribunalReport = {
@@ -156,10 +200,37 @@ type TribunalReport = {
   result_sheets: ResultSheetBrief[];
   witness_statements: WitnessStatement[];
   irregularity_summary: string[];
+  legal_actions?: Record<string, any>;
+  unit_record?: {
+    id: string;
+    time_wat: string;
+    report: string;
+    detail: string;
+    note: string;
+    by: string;
+    withdrawn: boolean;
+    photos: { id: string; kind: string; sha256: string }[];
+  }[];
   generated_at: string;
 };
 
 const route = useRoute();
+
+const legalRows = computed(() => {
+  const l = report.value?.legal_actions || {};
+  return [
+    { label: "EC8A sign-off", value: l.ec8a_signature },
+    { label: "Collation sheet (EC8B) sign-off", value: l.collation_signature },
+    { label: "Stamped duplicate EC8A received", value: l.ec8a_duplicate_received },
+    { label: "BVAS accredited count at close", value: l.bvas_accredited_final },
+    { label: "Rejected ballots", value: l.rejected_ballots },
+    { label: "IReV upload failure claimed", value: l.irev_failure_claimed },
+    { label: "Objections lodged", value: l.objections || [] },
+    { label: "Offences reported to security", value: l.offences_reported || [] },
+    { label: "Handed to the legal team", value: l.handed_to_legal_team || [] },
+    { label: "EC60E photos", value: l.ec60e_photos },
+  ];
+});
 const config = useRuntimeConfig();
 const apiBase = config.public.apiBase;
 const { authHeaders, requireAdmin } = useAdminAuth();

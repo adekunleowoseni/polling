@@ -240,7 +240,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
               <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" :class="rule.severity === 'critical' ? 'bg-error text-pure-white' : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'">
                 {{ rule.severity }}
               </span>
-              <span class="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-outline">{{ rule.source === "inspection" ? "pre-voting inspection" : "unit status" }}</span>
+              <span class="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-outline">{{ rule.source === "inspection" ? "pre-voting inspection" : rule.source === "witness" ? "witness statement" : "unit status" }}</span>
               <span v-if="rule.timed" class="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-outline">clock</span>
               <span v-if="rule.sms" class="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-outline">SMS when critical</span>
               <span v-if="rule.desk !== rule.default_desk" class="text-[11px] text-outline">(moved from {{ config?.desks[rule.default_desk] }})</span>

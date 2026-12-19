@@ -28,7 +28,7 @@ const status = ref<AlertStatus | "all">((route.query.status as AlertStatus) || "
 const severity = ref<"" | "critical" | "warning">((route.query.severity as "critical" | "warning") || "");
 const lga = ref(String(route.query.lga || ""));
 const desk = ref(String(route.query.desk || ""));
-const source = ref<"" | "status" | "inspection">((route.query.source as "status" | "inspection") || "");
+const source = ref<"" | "status" | "inspection" | "witness">((route.query.source as "status" | "inspection" | "witness") || "");
 const config = ref<SituationConfig | null>(null);
 const autoRefresh = ref(route.query.live !== "0");
 const desktopAlerts = ref(false);
@@ -303,6 +303,7 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
           <option value="">Unit status and inspections</option>
           <option value="status">Unit status</option>
           <option value="inspection">Pre-voting inspection</option>
+          <option value="witness">Witness statements</option>
         </select>
       </label>
       <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
