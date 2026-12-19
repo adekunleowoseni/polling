@@ -57,9 +57,19 @@ const { activeTab, setTab } = useAdminShell();
 const todayWat = () => new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
 
 const day = ref(String(route.query.day || todayWat()));
-const level = ref<"state" | "lga" | "ward">((route.query.level as "state" | "lga" | "ward") || "lga");
+type Level = "state" | "lga" | "ward" | "unit";
+const LEVELS: { id: Level; label: string }[] = [
+  { id: "state", label: "State" },
+  { id: "lga", label: "LGA" },
+  { id: "ward", label: "Ward" },
+  { id: "unit", label: "Polling unit" },
+];
+const level = ref<Level>((route.query.level as Level) || "lga");
+const state = ref(String(route.query.state || ""));
 const lga = ref(String(route.query.lga || ""));
 const ward = ref(String(route.query.ward || ""));
+// One polling unit, or "" for all polling units.
+const pu = ref(String(route.query.pu || ""));
 const search = ref(String(route.query.q || ""));
 const only = ref<"" | "alerts" | "silent" | "bvas">((route.query.only as "" | "alerts" | "silent" | "bvas") || "");
 const live = ref(route.query.live !== "0");
@@ -74,12 +84,14 @@ const selected = ref<string | null>(String(route.query.unit || "") || null);
 const timeline = ref<UnitTimeline | null>(null);
 const timelineLoading = ref(false);
 
-watch([day, level, lga, ward, search, only, live, selected], () => {
+watch([day, level, state, lga, ward, pu, search, only, live, selected], () => {
   const query: Record<string, string> = {};
   if (day.value !== todayWat()) query.day = day.value;
   if (level.value !== "lga") query.level = level.value;
+  if (state.value) query.state = state.value;
   if (lga.value) query.lga = lga.value;
   if (ward.value) query.ward = ward.value;
+  if (pu.value) query.pu = pu.value;
   if (search.value.trim()) query.q = search.value.trim();
   if (only.value) query.only = only.value;
   if (!live.value) query.live = "0";
@@ -87,15 +99,29 @@ watch([day, level, lga, ward, search, only, live, selected], () => {
   void router.replace({ query });
 });
 watch([day, level], () => void refresh());
-watch(lga, () => {
+// A narrower choice that no longer fits the wider one is cleared.
+watch(state, () => {
+  if (lga.value && !lgaOptions.value.includes(lga.value)) lga.value = "";
+});
+watch([state, lga], () => {
   if (ward.value && !wardOptions.value.includes(ward.value)) ward.value = "";
+});
+watch([state, lga, ward], () => {
+  if (pu.value && !puOptions.value.some((u) => u.code === pu.value)) pu.value = "";
 });
 watch(selected, (code) => (code ? void openUnit(code) : (timeline.value = null)));
 
-const lgaOptions = computed(() => [...new Set(units.value.map((u) => u.lga).filter(Boolean))].sort());
-const wardOptions = computed(() => [...new Set(units.value.filter((u) => !lga.value || u.lga === lga.value).map((u) => u.ward).filter(Boolean))].sort());
+const inState = (u: UnitStatus) => !state.value || u.state === state.value;
+const inLga = (u: UnitStatus) => inState(u) && (!lga.value || u.lga === lga.value);
+const inWard = (u: UnitStatus) => inLga(u) && (!ward.value || u.ward === ward.value);
+const stateOptions = computed(() => [...new Set(units.value.map((u) => u.state).filter(Boolean))].sort());
+const lgaOptions = computed(() => [...new Set(units.value.filter(inState).map((u) => u.lga).filter(Boolean))].sort());
+const wardOptions = computed(() => [...new Set(units.value.filter(inLga).map((u) => u.ward).filter(Boolean))].sort());
+const puOptions = computed(() =>
+  units.value.filter(inWard).map((u) => ({ code: u.code, name: u.polling_unit_name })).sort((a, b) => a.name.localeCompare(b.name)),
+);
 
-const scoped = computed(() => units.value.filter((u) => (!lga.value || u.lga === lga.value) && (!ward.value || u.ward === ward.value)));
+const scoped = computed(() => units.value.filter((u) => inWard(u) && (!pu.value || u.code === pu.value)));
 const visible = computed(() => {
   const needle = search.value.trim().toLowerCase();
   return scoped.value.filter((u) => {
@@ -126,7 +152,15 @@ const totals = computed(() => {
   };
 });
 
-const aggVisible = computed(() => aggregates.value.filter((a) => level.value === "state" || !lga.value || a.lga === lga.value));
+const aggVisible = computed(() =>
+  aggregates.value.filter(
+    (a) =>
+      (!state.value || a.state === state.value) &&
+      (!lga.value || !a.lga || a.lga === lga.value) &&
+      (!ward.value || !a.ward || a.ward === ward.value) &&
+      (!pu.value || !a.code || a.code === pu.value),
+  ),
+);
 
 async function refresh() {
   loadError.value = "";
@@ -155,15 +189,30 @@ async function openUnit(code: string, quiet = false) {
   }
 }
 
+/** State → its LGAs → their wards → their polling units → that unit's timeline. */
 function drillInto(row: AggregateRow) {
-  if (level.value === "state") level.value = "lga";
-  else if (level.value === "lga" && row.lga) {
-    lga.value = row.lga;
-    level.value = "ward";
-  } else if (row.ward) {
+  if (level.value === "state") {
+    state.value = row.state;
+    level.value = "lga";
+  } else if (level.value === "lga") {
+    state.value = row.state;
     lga.value = row.lga || "";
-    ward.value = row.ward;
+    level.value = "ward";
+  } else if (level.value === "ward") {
+    state.value = row.state;
+    lga.value = row.lga || "";
+    ward.value = row.ward || "";
+    level.value = "unit";
+  } else if (row.code) {
+    selected.value = row.code;
   }
+}
+
+function clearArea() {
+  state.value = "";
+  lga.value = "";
+  ward.value = "";
+  pu.value = "";
 }
 
 function yesNo(v: unknown) {
@@ -242,6 +291,59 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
       </div>
     </div>
 
+    <!-- Filters -->
+    <div :class="card" class="flex flex-wrap items-end gap-3 p-4">
+      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">State</span>
+        <select v-model="state" class="ui-input">
+          <option value="">All states</option>
+          <option v-for="name in stateOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">LGA</span>
+        <select v-model="lga" class="ui-input">
+          <option value="">All LGAs</option>
+          <option v-for="name in lgaOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">Ward</span>
+        <select v-model="ward" class="ui-input" :disabled="!wardOptions.length">
+          <option value="">All wards</option>
+          <option v-for="name in wardOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[12rem] flex-[1.5] flex-col gap-1">
+        <span :class="capsLabel">Polling unit</span>
+        <select v-model="pu" class="ui-input" :disabled="!puOptions.length">
+          <option value="">All polling units ({{ puOptions.length }})</option>
+          <option v-for="u in puOptions" :key="u.code" :value="u.code">{{ u.name }} ({{ u.code }})</option>
+        </select>
+      </label>
+      <label class="flex min-w-[12rem] flex-[2] flex-col gap-1">
+        <span :class="capsLabel">Search</span>
+        <input v-model="search" type="search" class="ui-input" placeholder="Unit name, code or agent" />
+      </label>
+      <label class="flex min-w-[10rem] flex-col gap-1">
+        <span :class="capsLabel">Show</span>
+        <select v-model="only" class="ui-input">
+          <option value="">All units</option>
+          <option value="alerts">With open alerts</option>
+          <option value="silent">Not reporting</option>
+          <option value="bvas">BVAS missing or failed</option>
+        </select>
+      </label>
+      <label class="flex h-10 cursor-pointer items-center gap-2 px-2 text-sm text-on-surface">
+        <input v-model="live" type="checkbox" class="h-4 w-4" />
+        Update every 30 s
+      </label>
+      <button v-if="state || lga || ward || pu" type="button" class="h-10 rounded-lg px-2 text-sm font-semibold text-primary hover:underline" @click="clearArea">
+        Clear area
+      </button>
+      <p class="h-10 text-xs leading-10 text-outline" aria-live="polite"><template v-if="lastLoaded">Updated {{ lastLoaded.toLocaleTimeString() }}</template></p>
+    </div>
+
     <!-- Headline -->
     <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
       <div :class="card" class="p-4">
@@ -286,11 +388,11 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 px-5 py-3">
         <div>
           <h2 class="font-headline-md text-base font-bold text-primary">BVAS and progress by area</h2>
-          <p class="text-xs text-outline">Click a row to drill down. Percentages are of units that reported that field.</p>
+          <p class="text-xs text-outline">Click a row to drill down to the next level; a polling unit opens its timeline. Percentages are of units that reported that field.</p>
         </div>
         <div class="flex rounded-xl bg-surface-container p-1 text-sm font-semibold" role="tablist">
-          <button v-for="l in (['state', 'lga', 'ward'] as const)" :key="l" type="button" role="tab" :aria-selected="level === l" class="rounded-lg px-3 py-1" :class="level === l ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-outline'" @click="level = l">
-            {{ l === "lga" ? "LGA" : l === "state" ? "State" : "Ward" }}
+          <button v-for="l in LEVELS" :key="l.id" type="button" role="tab" :aria-selected="level === l.id" class="rounded-lg px-3 py-1" :class="level === l.id ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-outline'" @click="level = l.id">
+            {{ l.label }}
           </button>
         </div>
       </div>
@@ -310,13 +412,19 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
               <th class="px-3 py-2">Under-staffed</th>
               <th class="px-3 py-2">No security</th>
               <th class="px-3 py-2">Adverse outcome</th>
-              <th v-if="level === 'ward'" class="px-3 py-2">Collation centre</th>
+              <th v-if="level === 'ward' || level === 'unit'" class="px-3 py-2">Collation centre</th>
               <th class="px-3 py-2">Alerts</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-outline-variant/20">
             <tr v-for="a in aggVisible" :key="a.key" class="cursor-pointer hover:bg-surface-container-low" @click="drillInto(a)">
-              <td class="px-4 py-2 font-semibold text-on-surface">{{ level === "state" ? a.state : level === "lga" ? a.lga : `${a.ward} (${a.lga})` }}</td>
+              <td class="px-4 py-2 font-semibold text-on-surface">
+                <template v-if="level === 'unit'">
+                  {{ a.polling_unit_name }}
+                  <span class="block text-[10px] font-normal text-outline">{{ a.code }} · {{ a.ward }}, {{ a.lga }}</span>
+                </template>
+                <template v-else>{{ level === "state" ? a.state : level === "lga" ? a.lga : `${a.ward} (${a.lga})` }}</template>
+              </td>
               <td class="px-3 py-2">{{ a.reporting }}/{{ a.units }}</td>
               <td class="px-3 py-2">
                 {{ pct(a.bvas_present_yes, a.bvas_present_yes + a.bvas_present_no) }}
@@ -338,7 +446,7 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
                 <span v-for="(n, k) in a.outcomes" :key="k" v-show="k !== 'declared'" class="mr-1 text-error">{{ OUTCOME_LABELS[k] || k }} {{ n }}</span>
                 <span v-if="!Object.keys(a.outcomes).filter((k) => k !== 'declared').length" class="text-outline">—</span>
               </td>
-              <td v-if="level === 'ward'" class="px-3 py-2">
+              <td v-if="level === 'ward' || level === 'unit'" class="px-3 py-2">
                 <span v-if="a.collation_status" :class="['inconclusive', 'suspended', 'cancelled', 'disrupted'].includes(a.collation_status) ? 'font-semibold text-error' : ''">
                   {{ COLLATION_LABELS[a.collation_status] }} <span class="text-outline">{{ timeText(a.collation_status_at) }}</span>
                 </span>
@@ -350,42 +458,6 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
           </tbody>
         </table>
       </div>
-    </div>
-
-    <!-- Filters -->
-    <div :class="card" class="flex flex-wrap items-end gap-3 p-4">
-      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
-        <span :class="capsLabel">LGA</span>
-        <select v-model="lga" class="ui-input">
-          <option value="">All LGAs</option>
-          <option v-for="name in lgaOptions" :key="name" :value="name">{{ name }}</option>
-        </select>
-      </label>
-      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
-        <span :class="capsLabel">Ward</span>
-        <select v-model="ward" class="ui-input" :disabled="!wardOptions.length">
-          <option value="">All wards</option>
-          <option v-for="name in wardOptions" :key="name" :value="name">{{ name }}</option>
-        </select>
-      </label>
-      <label class="flex min-w-[12rem] flex-[2] flex-col gap-1">
-        <span :class="capsLabel">Search</span>
-        <input v-model="search" type="search" class="ui-input" placeholder="Unit name, code or agent" />
-      </label>
-      <label class="flex min-w-[10rem] flex-col gap-1">
-        <span :class="capsLabel">Show</span>
-        <select v-model="only" class="ui-input">
-          <option value="">All units</option>
-          <option value="alerts">With open alerts</option>
-          <option value="silent">Not reporting</option>
-          <option value="bvas">BVAS missing or failed</option>
-        </select>
-      </label>
-      <label class="flex h-10 cursor-pointer items-center gap-2 px-2 text-sm text-on-surface">
-        <input v-model="live" type="checkbox" class="h-4 w-4" />
-        Update every 30 s
-      </label>
-      <p class="h-10 text-xs leading-10 text-outline" aria-live="polite"><template v-if="lastLoaded">Updated {{ lastLoaded.toLocaleTimeString() }}</template></p>
     </div>
 
     <div v-if="loading && !units.length" :class="card" class="space-y-3 p-6" role="status" aria-label="Loading">

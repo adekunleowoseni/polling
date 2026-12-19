@@ -26,18 +26,25 @@ const ackError = ref<Record<string, string>>({});
 // Filters live in the query string so a view can be shared or reloaded.
 const status = ref<AlertStatus | "all">((route.query.status as AlertStatus) || "open");
 const severity = ref<"" | "critical" | "warning">((route.query.severity as "critical" | "warning") || "");
+const state = ref(String(route.query.state || ""));
 const lga = ref(String(route.query.lga || ""));
+const ward = ref(String(route.query.ward || ""));
+// One polling unit, or "" for all polling units.
+const pu = ref(String(route.query.pu || ""));
 const desk = ref(String(route.query.desk || ""));
 const source = ref<"" | "status" | "inspection" | "witness">((route.query.source as "status" | "inspection" | "witness") || "");
 const config = ref<SituationConfig | null>(null);
 const autoRefresh = ref(route.query.live !== "0");
 const desktopAlerts = ref(false);
 
-watch([status, severity, lga, desk, source, autoRefresh], () => {
+watch([status, severity, state, lga, ward, pu, desk, source, autoRefresh], () => {
   const query: Record<string, string> = {};
   if (status.value !== "open") query.status = status.value;
   if (severity.value) query.severity = severity.value;
+  if (state.value) query.state = state.value;
   if (lga.value) query.lga = lga.value;
+  if (ward.value) query.ward = ward.value;
+  if (pu.value) query.pu = pu.value;
   if (desk.value) query.desk = desk.value;
   if (source.value) query.source = source.value;
   if (!autoRefresh.value) query.live = "0";
@@ -45,8 +52,28 @@ watch([status, severity, lga, desk, source, autoRefresh], () => {
 });
 watch([status, severity, desk, source], () => void refresh());
 
-const lgaOptions = computed(() => [...new Set(rows.value.map((r) => r.lga).filter(Boolean))].sort());
-const visible = computed(() => rows.value.filter((r) => !lga.value || r.lga === lga.value));
+const inState = (r: InspectionAlert) => !state.value || r.state === state.value;
+const inLga = (r: InspectionAlert) => inState(r) && (!lga.value || r.lga === lga.value);
+const inWard = (r: InspectionAlert) => inLga(r) && (!ward.value || r.ward === ward.value);
+const stateOptions = computed(() => [...new Set(rows.value.map((r) => r.state).filter(Boolean))].sort());
+const lgaOptions = computed(() => [...new Set(rows.value.filter(inState).map((r) => r.lga).filter(Boolean))].sort());
+const wardOptions = computed(() => [...new Set(rows.value.filter(inLga).map((r) => r.ward).filter(Boolean))].sort());
+const puOptions = computed(() => {
+  const seen = new Map<string, string>();
+  for (const r of rows.value.filter(inWard)) seen.set(r.code, r.polling_unit_name);
+  return [...seen].map(([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
+});
+const visible = computed(() => rows.value.filter((r) => inWard(r) && (!pu.value || r.code === pu.value)));
+// A narrower choice that no longer fits the wider one is cleared.
+watch(state, () => {
+  if (lga.value && !lgaOptions.value.includes(lga.value)) lga.value = "";
+});
+watch([state, lga], () => {
+  if (ward.value && !wardOptions.value.includes(ward.value)) ward.value = "";
+});
+watch([state, lga, ward], () => {
+  if (pu.value && !puOptions.value.some((u) => u.code === pu.value)) pu.value = "";
+});
 const counts = computed(() => ({
   critical: visible.value.filter((r) => r.severity === "critical" && r.status === "open").length,
   warning: visible.value.filter((r) => r.severity === "warning" && r.status === "open").length,
@@ -307,10 +334,31 @@ const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-
         </select>
       </label>
       <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">State</span>
+        <select v-model="state" class="ui-input">
+          <option value="">All states</option>
+          <option v-for="name in stateOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
         <span :class="capsLabel">LGA</span>
         <select v-model="lga" class="ui-input">
           <option value="">All LGAs</option>
           <option v-for="name in lgaOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[10rem] flex-1 flex-col gap-1">
+        <span :class="capsLabel">Ward</span>
+        <select v-model="ward" class="ui-input" :disabled="!wardOptions.length">
+          <option value="">All wards</option>
+          <option v-for="name in wardOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="flex min-w-[12rem] flex-[1.5] flex-col gap-1">
+        <span :class="capsLabel">Polling unit</span>
+        <select v-model="pu" class="ui-input" :disabled="!puOptions.length">
+          <option value="">All polling units ({{ puOptions.length }})</option>
+          <option v-for="u in puOptions" :key="u.code" :value="u.code">{{ u.name }} ({{ u.code }})</option>
         </select>
       </label>
       <label class="flex h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-on-surface">

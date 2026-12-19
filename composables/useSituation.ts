@@ -50,6 +50,7 @@ export type SituationAlert = {
   inspection_id: string | null;
   code: string;
   polling_unit_name: string;
+  state: string;
   lga: string;
   ward: string;
   day: string | null;
@@ -75,6 +76,8 @@ export type AggregateRow = {
   state: string;
   lga: string | null;
   ward: string | null;
+  code?: string | null;
+  polling_unit_name?: string | null;
   units: number;
   reporting: number;
   bvas_present_yes: number;
@@ -243,7 +246,7 @@ export function useSituation() {
   return {
     loadUnits: (q: { day?: string; lga?: string; ward?: string } = {}) => get<UnitStatus[]>("/admin/units/status", clean(q)),
     loadTimeline: (code: string, day?: string) => get<UnitTimeline>(`/admin/units/${encodeURIComponent(code)}/timeline`, clean({ day })),
-    loadAggregates: (q: { level: "state" | "lga" | "ward"; day?: string; lga?: string }) => get<AggregateRow[]>("/admin/units/aggregates", clean(q)),
+    loadAggregates: (q: { level: "state" | "lga" | "ward" | "unit"; day?: string; lga?: string }) => get<AggregateRow[]>("/admin/units/aggregates", clean(q)),
     loadAlerts: (q: { status?: string; severity?: string; desk?: string; source?: string; lga?: string; day?: string } = {}) =>
       get<SituationAlert[]>("/admin/situation/alerts", clean({ status: "open", ...q })),
     acknowledgeAlert: (id: string, note: string) =>
