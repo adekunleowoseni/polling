@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { apiError, type GeoLga } from "~/composables/useFieldOps";
+import { apiError, type GeoLga, type WardUnits } from "~/composables/useFieldOps";
 
 definePageMeta({ layout: "admin" });
 
 const route = useRoute();
-const { requireAdmin, isSuperAdmin } = useAdminAuth();
+const { requireAdmin, isSuperAdmin, isOrgManager } = useAdminAuth();
+const canManage = computed(() => isSuperAdmin.value || isOrgManager.value);
 const ops = useFieldOps();
 const { activeTab, setTab } = useAdminShell();
 
@@ -17,6 +18,80 @@ const open = ref<string | null>(null);
 const newLga = ref("");
 const newWard = ref<Record<string, string>>({});
 const search = ref("");
+// Polling units of the ward that is open ("lga|ward").
+const openWard = ref<string | null>(null);
+const wardUnits = ref<WardUnits | null>(null);
+const unitsLoading = ref(false);
+const newUnit = reactive({ code: "", name: "" });
+const showRemoved = ref(false);
+
+async function toggleWard(l: GeoLga, ward: string) {
+  const key = `${l.name}|${ward}`;
+  if (openWard.value === key) {
+    openWard.value = null;
+    wardUnits.value = null;
+    return;
+  }
+  openWard.value = key;
+  wardUnits.value = null;
+  newUnit.code = "";
+  newUnit.name = "";
+  showRemoved.value = false;
+  unitsLoading.value = true;
+  try {
+    wardUnits.value = await ops.wardUnits(l.name, ward);
+  } catch (e) {
+    error.value = apiError(e, "Could not load the polling units.");
+  } finally {
+    unitsLoading.value = false;
+  }
+}
+
+async function runUnits(action: () => Promise<WardUnits>, done: string) {
+  error.value = "";
+  message.value = "";
+  busy.value = true;
+  try {
+    wardUnits.value = await action();
+    message.value = done;
+    lgas.value = await ops.loadGeo(); // unit counts per ward
+  } catch (e) {
+    error.value = apiError(e, "Could not save the change.");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function addUnit() {
+  const w = wardUnits.value;
+  if (!w || !newUnit.code.trim() || !newUnit.name.trim()) return;
+  const code = newUnit.code.trim();
+  void runUnits(() => ops.addUnit(w.lga, w.ward, code, newUnit.name.trim()), `${code} added.`).then(() => {
+    if (!error.value) {
+      newUnit.code = "";
+      newUnit.name = "";
+    }
+  });
+}
+
+function renameUnit(code: string, current: string) {
+  const w = wardUnits.value;
+  if (!w) return;
+  const name = prompt(`New name for ${code}`, current)?.trim();
+  if (!name || name === current) return;
+  void runUnits(() => ops.renameUnit(w.lga, w.ward, code, name), `${code} renamed.`);
+}
+
+function removeUnit(code: string, name: string) {
+  const w = wardUnits.value;
+  if (!w || !confirm(`Remove ${code} — ${name} from ${w.ward}? It can be restored later.`)) return;
+  void runUnits(() => ops.removeUnit(w.lga, w.ward, code), `${code} removed.`);
+}
+
+function restoreUnit(code: string) {
+  const w = wardUnits.value;
+  if (w) void runUnits(() => ops.restoreUnit(w.lga, w.ward, code), `${code} restored.`);
+}
 
 const visible = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -88,7 +163,7 @@ onMounted(async () => {
   }
 });
 
-useHead({ title: "LGAs and wards" });
+useHead({ title: "LGAs, wards and polling units" });
 const card = "rounded-2xl bg-surface-container-lowest shadow-sm";
 const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-wider text-outline";
 const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled:opacity-40";
@@ -99,19 +174,20 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
     <nav class="flex flex-wrap items-center gap-1 text-xs text-outline" aria-label="Breadcrumb">
       <button type="button" class="rounded-lg px-1.5 py-1 font-semibold text-primary hover:bg-surface-container-low" @click="setTab('overview')">Overview</button>
       <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-      <span class="px-1.5 font-semibold text-on-surface">LGAs and wards</span>
+      <span class="px-1.5 font-semibold text-on-surface">LGAs, wards and polling units</span>
     </nav>
 
     <div>
       <p :class="capsLabel">Geography · Ogun State</p>
-      <h1 class="mt-1 font-headline-md text-2xl font-bold tracking-tight text-primary">LGAs and wards</h1>
+      <h1 class="mt-1 font-headline-md text-2xl font-bold tracking-tight text-primary">LGAs, wards and polling units</h1>
       <p class="mt-1 max-w-3xl text-sm text-outline">
-        Shared by every organization, so only super admins change it. Renames carry into every stored record and the old
-        name keeps working in imports. An LGA or ward can only be removed when no polling unit, agent or voter uses it.
+        Shared by every organization. You can add LGAs, wards and polling units. Renaming or removing something used by
+        another organization's agents needs the platform super admin. Renames carry into every stored record and the old
+        name keeps working in imports. Nothing can be removed while units, agents or voters still use it.
       </p>
     </div>
 
-    <p v-if="!isSuperAdmin" class="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">Only super admins manage LGAs and wards.</p>
+    <p v-if="!canManage" class="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">Only super admins and organization admins manage LGAs, wards and polling units.</p>
 
     <template v-else>
       <div :class="card" class="flex flex-wrap items-end gap-3 p-4">
@@ -145,21 +221,67 @@ const iconBtn = "rounded-lg p-1 text-outline hover:bg-surface-container disabled
             <table class="w-full text-left text-sm">
               <thead class="text-[11px] uppercase tracking-wide text-outline"><tr><th class="py-2">Ward</th><th>Units</th><th>Set up</th><th>Agents</th><th>Voters</th><th /></tr></thead>
               <tbody class="divide-y divide-outline-variant/20">
-                <tr v-for="w in l.wards" :key="w.name">
-                  <td class="py-1.5">{{ w.name }}<span v-if="w.catalog_name !== w.name" class="ml-1 text-[11px] text-outline">(INEC: {{ w.catalog_name }})</span></td>
+                <template v-for="w in l.wards" :key="w.name">
+                <tr>
+                  <td class="py-1.5">
+                    <button type="button" class="inline-flex items-center gap-1 text-left hover:underline" :aria-expanded="openWard === `${l.name}|${w.name}`" @click="toggleWard(l, w.name)">
+                      <span class="material-symbols-outlined text-[16px] text-outline">{{ openWard === `${l.name}|${w.name}` ? "expand_more" : "chevron_right" }}</span>{{ w.name }}
+                    </button>
+                    <span v-if="w.catalog_name !== w.name" class="ml-1 text-[11px] text-outline">(INEC: {{ w.catalog_name }})</span>
+                  </td>
                   <td>{{ w.polling_units }}</td><td>{{ w.registered_units }}</td><td>{{ w.agents }}</td><td>{{ w.voters.toLocaleString() }}</td>
                   <td class="text-right">
                     <button type="button" :class="iconBtn" :disabled="busy" :aria-label="`Rename ${w.name}`" @click="renameWard(l, w.name)"><span class="material-symbols-outlined text-[16px]">edit</span></button>
                     <button type="button" :class="iconBtn" :disabled="busy || inUse(w)" :title="inUse(w) ? 'In use: move its units, agents and voters first' : ''" :aria-label="`Remove ${w.name}`" @click="removeWard(l, w.name)"><span class="material-symbols-outlined text-[16px]">delete</span></button>
                   </td>
                 </tr>
+                <tr v-if="openWard === `${l.name}|${w.name}`">
+                  <td colspan="6" class="pb-3">
+                    <div class="rounded-xl bg-surface-container-lowest p-3">
+                      <p v-if="unitsLoading" class="text-xs text-outline">Loading polling units…</p>
+                      <template v-else-if="wardUnits">
+                        <p v-if="wardUnits.units.some((u) => u.source === 'placeholder')" class="mb-2 text-[11px] text-outline">
+                          These are placeholders. Add the real polling units and the placeholders disappear.
+                        </p>
+                        <ul class="max-h-80 divide-y divide-outline-variant/20 overflow-y-auto text-sm">
+                          <li v-for="u in wardUnits.units" :key="u.code" class="flex items-center gap-2 py-1">
+                            <span class="w-28 shrink-0 font-mono text-xs text-outline">{{ u.code }}</span>
+                            <span class="min-w-0 flex-1 truncate">{{ u.name }}</span>
+                            <span v-if="u.source === 'added'" class="rounded bg-action-green/15 px-1.5 text-[10px] font-semibold">added</span>
+                            <span v-if="u.renamed" class="rounded bg-surface-container px-1.5 text-[10px] font-semibold">renamed</span>
+                            <span v-if="u.registered || u.agents" class="text-[11px] text-outline">{{ u.registered }} set up · {{ u.agents }} agents</span>
+                            <button type="button" :class="iconBtn" :disabled="busy" :aria-label="`Rename ${u.code}`" @click="renameUnit(u.code, u.name)"><span class="material-symbols-outlined text-[16px]">edit</span></button>
+                            <button type="button" :class="iconBtn" :disabled="busy || u.registered + u.agents > 0" :title="u.registered + u.agents > 0 ? 'In use: move its agents first' : ''" :aria-label="`Remove ${u.code}`" @click="removeUnit(u.code, u.name)"><span class="material-symbols-outlined text-[16px]">delete</span></button>
+                          </li>
+                        </ul>
+                        <form class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="addUnit">
+                          <input v-model="newUnit.code" type="text" maxlength="40" class="ui-input h-9 w-40" aria-label="Polling unit code" placeholder="Code, e.g. 27-12-01-020" />
+                          <input v-model="newUnit.name" type="text" maxlength="160" class="ui-input h-9 min-w-[14rem] flex-1" aria-label="Polling unit name" placeholder="Polling unit name" />
+                          <button type="submit" class="h-9 rounded-lg bg-deep-navy px-3 text-xs font-semibold text-pure-white disabled:opacity-50" :disabled="busy || !newUnit.code.trim() || !newUnit.name.trim()">Add polling unit</button>
+                        </form>
+                        <div v-if="wardUnits.removed.length" class="mt-3">
+                          <button type="button" class="text-xs font-semibold text-primary hover:underline" @click="showRemoved = !showRemoved">
+                            {{ showRemoved ? "Hide" : "Show" }} {{ wardUnits.removed.length }} removed unit(s)
+                          </button>
+                          <ul v-if="showRemoved" class="mt-1 text-sm">
+                            <li v-for="u in wardUnits.removed" :key="u.code" class="flex items-center gap-2 py-1 text-outline">
+                              <span class="w-28 shrink-0 font-mono text-xs">{{ u.code }}</span><span class="flex-1 truncate line-through">{{ u.name }}</span>
+                              <button type="button" class="rounded-lg bg-surface-container px-2 py-1 text-xs font-semibold text-primary" :disabled="busy" @click="restoreUnit(u.code)">Restore</button>
+                            </li>
+                          </ul>
+                        </div>
+                      </template>
+                    </div>
+                  </td>
+                </tr>
+                </template>
               </tbody>
             </table>
             <form class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="(newWard[l.name] || '').trim() && run(() => ops.addWard(l.name, newWard[l.name].trim()), `${newWard[l.name].trim()} added.`).then(() => (newWard[l.name] = ''))">
               <input v-model="newWard[l.name]" type="text" maxlength="80" class="ui-input h-9 min-w-[14rem] flex-1" :aria-label="`New ward in ${l.name}`" placeholder="New ward name" />
               <button type="submit" class="h-9 rounded-lg bg-deep-navy px-3 text-xs font-semibold text-pure-white disabled:opacity-50" :disabled="busy || !(newWard[l.name] || '').trim()">Add ward</button>
             </form>
-            <p class="mt-2 text-[11px] text-outline">New wards start with placeholder polling units until INEC's list for them is loaded.</p>
+            <p class="mt-2 text-[11px] text-outline">Open a ward to see, add, rename or remove its polling units. New wards start with placeholders until you add their real units.</p>
           </div>
         </li>
       </ul>

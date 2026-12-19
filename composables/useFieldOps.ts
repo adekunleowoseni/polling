@@ -91,6 +91,9 @@ export type GeoLga = {
   wards: GeoWard[];
 };
 
+export type GeoUnit = { code: string; name: string; source: "catalog" | "placeholder" | "added"; renamed: boolean; registered: number; agents: number };
+export type WardUnits = { lga: string; ward: string; units: GeoUnit[]; removed: GeoUnit[] };
+
 export const ATTENDANCE_LABELS: Record<string, string> = {
   on_time: "On time",
   late: "Late",
@@ -143,5 +146,10 @@ export function useFieldOps() {
     addWard: (lga: string, name: string) => call<GeoLga[]>("/admin/geo/ward", { method: "POST", body: { lga, name } }),
     renameWard: (lga: string, ward: string, name: string) => call<GeoLga[]>("/admin/geo/ward", { method: "PATCH", body: { lga, ward, name } }),
     deleteWard: (lga: string, ward: string) => call<GeoLga[]>("/admin/geo/ward", { method: "DELETE", query: { lga, ward } }),
+    wardUnits: (lga: string, ward: string) => call<WardUnits>("/admin/geo/units", { query: { lga, ward } }),
+    addUnit: (lga: string, ward: string, code: string, name: string) => call<WardUnits>("/admin/geo/unit", { method: "POST", body: { lga, ward, code, name } }),
+    renameUnit: (lga: string, ward: string, code: string, name: string) => call<WardUnits>("/admin/geo/unit", { method: "PATCH", body: { lga, ward, code, name } }),
+    removeUnit: (lga: string, ward: string, code: string) => call<WardUnits>("/admin/geo/unit", { method: "DELETE", query: { lga, ward, code } }),
+    restoreUnit: (lga: string, ward: string, code: string) => call<WardUnits>("/admin/geo/unit/restore", { method: "POST", body: { lga, ward, code } }),
   };
 }

@@ -9,6 +9,9 @@ type OrgMember = {
   ward?: string | null;
   disabled: boolean;
   created_at: string;
+  login_email_sent?: boolean | null;
+  login_email_error?: string | null;
+  generated_password?: string | null;
 };
 
 type Organization = {
@@ -27,10 +30,11 @@ type MemberRole =
   | "campaign_manager"
   | "lga_supervisor"
   | "ward_supervisor"
+  | "supervisor"
+  | "polling_unit_agent"
   | "field_agent";
 
-const HQ_ROLES: MemberRole[] = ["org_admin", "org_operator", "director_general", "campaign_manager"];
-const FIELD_ROLES: MemberRole[] = ["lga_supervisor", "ward_supervisor", "field_agent"];
+const FIELD_ROLES: MemberRole[] = ["lga_supervisor", "ward_supervisor", "supervisor", "polling_unit_agent", "field_agent"];
 
 const emit = defineEmits<{ (e: "error", msg: string): void; (e: "message", msg: string): void }>();
 
@@ -43,13 +47,17 @@ const org = ref<Organization | null>(null);
 const members = ref<OrgMember[]>([]);
 const showForm = ref(false);
 const editingId = ref<string | null>(null);
+// Shown once after a create/edit when the server generated a password that wasn't emailed.
+const credentialNote = ref<{ name: string; email: string; password: string; reason: string } | null>(null);
 const form = reactive({
   name: "",
   email: "",
+  phone: "",
   password: "",
   role: "org_admin" as MemberRole,
   lga: "",
   ward: "",
+  sendLoginEmail: true,
 });
 const editForm = reactive({
   name: "",
@@ -58,6 +66,7 @@ const editForm = reactive({
   role: "org_admin" as MemberRole,
   lga: "",
   ward: "",
+  sendLoginEmail: false,
 });
 
 const isPoliticalOrg = computed(() => {
@@ -65,10 +74,40 @@ const isPoliticalOrg = computed(() => {
   return a === "political" || a === "campaign";
 });
 
+/** Roles offered in the pickers. Political organizations get the field structure; the old
+ *  "Field agent" is offered as "Polling Unit Agent" there. */
+const roleOptions = computed(() => {
+  const hq = [
+    { value: "org_admin", label: "Admin (full org HQ)" },
+    ...(isPoliticalOrg.value
+      ? [
+          { value: "director_general", label: "Director-General (full admin)" },
+          { value: "campaign_manager", label: "Campaign Manager (full admin)" },
+        ]
+      : []),
+    { value: "org_operator", label: "Operator (limited)" },
+  ];
+  const field = isPoliticalOrg.value
+    ? [
+        { value: "lga_supervisor", label: "LGA Coordinator (mobile)" },
+        { value: "ward_supervisor", label: "Ward Coordinator (mobile)" },
+        { value: "supervisor", label: "Supervisor (mobile)" },
+        { value: "polling_unit_agent", label: "Polling Unit Agent (mobile)" },
+      ]
+    : [];
+  return { hq, field };
+});
+
 const editingMember = computed(() => members.value.find((m) => m.id === editingId.value) || null);
 const editingIsAgent = computed(() => (editingMember.value?.member_kind || "admin") === "agent");
 const createNeedsTurf = computed(() => FIELD_ROLES.includes(form.role));
-const editNeedsTurf = computed(() => editingIsAgent.value || FIELD_ROLES.includes(editForm.role));
+const editNeedsTurf = computed(() => FIELD_ROLES.includes(editForm.role));
+const createNeedsWard = computed(() => createNeedsTurf.value && form.role !== "lga_supervisor");
+const editNeedsWard = computed(() => editNeedsTurf.value && editForm.role !== "lga_supervisor");
+/** Editing moves the person between the dashboard and the mobile app. */
+const editChangesKind = computed(
+  () => !!editingMember.value && editingIsAgent.value !== FIELD_ROLES.includes(editForm.role),
+);
 
 function roleDisplay(role: string) {
   if (role === "org_owner") return "Owner";
@@ -76,7 +115,9 @@ function roleDisplay(role: string) {
   if (role === "campaign_manager") return "Campaign Manager";
   if (role === "lga_supervisor") return "LGA Coordinator";
   if (role === "ward_supervisor") return "Ward Coordinator";
-  if (role === "field_agent") return "Field Agent";
+  if (role === "supervisor") return "Supervisor";
+  if (role === "polling_unit_agent") return "Polling Unit Agent";
+  if (role === "field_agent") return isPoliticalOrg.value ? "Polling Unit Agent (old field agent)" : "Field Agent";
   if (role === "org_admin") return "Admin";
   if (role === "org_operator") return "Operator";
   if (role === "state_admin") return "State Admin";
@@ -87,13 +128,22 @@ function isFieldRole(role: string) {
   return FIELD_ROLES.includes(role as MemberRole);
 }
 
+function errorDetail(e: unknown, fallback: string) {
+  const detail = (e as { data?: { detail?: unknown } })?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
+  return fallback;
+}
+
 function resetCreateForm() {
   form.name = "";
   form.email = "";
+  form.phone = "";
   form.password = "";
   form.role = "org_admin";
   form.lga = "";
   form.ward = "";
+  form.sendLoginEmail = true;
 }
 
 async function onCreateLgaChange() {
@@ -112,14 +162,15 @@ function openEdit(m: OrgMember) {
     return;
   }
   showForm.value = false;
+  credentialNote.value = null;
   editingId.value = m.id;
   editForm.name = m.name;
   editForm.email = m.email;
   editForm.password = "";
   editForm.lga = m.lga || "";
   editForm.ward = m.ward || "";
-  const allowed = m.member_kind === "agent" ? FIELD_ROLES : HQ_ROLES;
-  editForm.role = (allowed.includes(m.role as MemberRole) ? m.role : allowed[0]) as MemberRole;
+  editForm.role = m.role as MemberRole;
+  editForm.sendLoginEmail = false;
   if (editForm.lga) void loadWards(editForm.lga);
 }
 
@@ -131,6 +182,7 @@ function cancelEdit() {
   editForm.role = "org_admin";
   editForm.lga = "";
   editForm.ward = "";
+  editForm.sendLoginEmail = false;
 }
 
 async function refresh() {
@@ -151,9 +203,31 @@ async function refresh() {
   }
 }
 
+/** What to tell the admin about the login details after a save. */
+function reportLogin(out: OrgMember, wanted: boolean, done: string) {
+  if (out.generated_password) {
+    credentialNote.value = {
+      name: out.name,
+      email: out.email,
+      password: out.generated_password,
+      reason: wanted
+        ? `The email could not be sent${out.login_email_error ? ` — ${out.login_email_error}` : ""}.`
+        : "No email was sent.",
+    };
+  }
+  if (wanted && out.login_email_sent) emit("message", `${done} Login details were emailed to ${out.email}.`);
+  else if (wanted && !out.login_email_sent && !out.generated_password)
+    emit("error", `${done} The login email failed: ${out.login_email_error || "unknown error"}. Share the password you set yourself.`);
+  else emit("message", done);
+}
+
 async function createUser() {
-  if (!form.name.trim() || !form.email.trim() || form.password.length < 8) {
-    emit("error", "Name, email, and password (8+ chars) are required.");
+  if (!form.name.trim() || !form.email.trim()) {
+    emit("error", "Name and email are required.");
+    return;
+  }
+  if (form.password && form.password.length < 8) {
+    emit("error", "Password must be at least 8 characters, or leave it blank to generate one.");
     return;
   }
   if (createNeedsTurf.value) {
@@ -161,40 +235,42 @@ async function createUser() {
       emit("error", "Select an LGA for this field role.");
       return;
     }
-    if (form.role !== "lga_supervisor" && !form.ward) {
-      emit("error", "Select a ward for Ward Coordinator / Field Agent.");
+    if (createNeedsWard.value && !form.ward) {
+      emit("error", "Select a ward for this role.");
       return;
     }
   }
   saving.value = true;
+  credentialNote.value = null;
   try {
-    const body: Record<string, string> = {
+    const body: Record<string, string | boolean> = {
       name: form.name.trim(),
       email: form.email.trim(),
-      password: form.password,
       role: form.role,
+      send_login_email: form.sendLoginEmail,
     };
+    if (form.password) body.password = form.password;
+    if (form.phone.trim()) body.phone = form.phone.trim();
     if (createNeedsTurf.value) {
       body.lga = form.lga;
-      if (form.role !== "lga_supervisor" && form.ward) body.ward = form.ward;
+      if (createNeedsWard.value && form.ward) body.ward = form.ward;
     }
-    await $fetch(`${apiBase}/admin/organizations/me/users`, {
+    const out = await $fetch<OrgMember>(`${apiBase}/admin/organizations/me/users`, {
       method: "POST",
       headers: authHeaders(),
       body,
     });
+    const wasField = createNeedsTurf.value;
     showForm.value = false;
     resetCreateForm();
     await refresh();
-    emit(
-      "message",
-      createNeedsTurf.value
-        ? "Field agent created — they sign in on the mobile app."
-        : "Organization user created.",
+    reportLogin(
+      out,
+      body.send_login_email as boolean,
+      wasField ? `${roleDisplay(out.role)} added — they sign in on the mobile app.` : "Organization user added.",
     );
   } catch (e: unknown) {
-    const detail = (e as { data?: { detail?: string } })?.data?.detail;
-    emit("error", typeof detail === "string" ? detail : "Failed to create user.");
+    emit("error", errorDetail(e, "Failed to create user."));
   } finally {
     saving.value = false;
   }
@@ -215,36 +291,45 @@ async function saveEdit() {
       emit("error", "Select an LGA for this field role.");
       return;
     }
-    if (editForm.role !== "lga_supervisor" && !editForm.ward) {
-      emit("error", "Select a ward for Ward Coordinator / Field Agent.");
+    if (editNeedsWard.value && !editForm.ward) {
+      emit("error", "Select a ward for this role.");
       return;
     }
   }
+  if (
+    editChangesKind.value &&
+    !confirm(
+      editingIsAgent.value
+        ? `${editForm.name} will move from the mobile app to the dashboard. Their mobile login stops working. Continue?`
+        : `${editForm.name} will move from the dashboard to the mobile app. Their dashboard login stops working. Continue?`,
+    )
+  ) {
+    return;
+  }
   saving.value = true;
+  credentialNote.value = null;
   try {
-    const body: Record<string, string> = {
+    const body: Record<string, string | boolean> = {
       name: editForm.name.trim(),
       email: editForm.email.trim(),
       role: editForm.role,
+      send_login_email: editForm.sendLoginEmail,
     };
-    if (editForm.password.trim()) {
-      body.password = editForm.password.trim();
-    }
+    if (editForm.password.trim()) body.password = editForm.password.trim();
     if (editNeedsTurf.value) {
       body.lga = editForm.lga;
-      if (editForm.role !== "lga_supervisor") body.ward = editForm.ward;
+      if (editNeedsWard.value) body.ward = editForm.ward;
     }
-    await $fetch(`${apiBase}/admin/organizations/me/users/${editingId.value}`, {
+    const out = await $fetch<OrgMember>(`${apiBase}/admin/organizations/me/users/${editingId.value}`, {
       method: "PATCH",
       headers: authHeaders(),
       body,
     });
     cancelEdit();
     await refresh();
-    emit("message", "User details and role updated.");
+    reportLogin(out, body.send_login_email as boolean, "User details and role updated.");
   } catch (e: unknown) {
-    const detail = (e as { data?: { detail?: string } })?.data?.detail;
-    emit("error", typeof detail === "string" ? detail : "Failed to update user.");
+    emit("error", errorDetail(e, "Failed to update user."));
   } finally {
     saving.value = false;
   }
@@ -265,10 +350,20 @@ async function toggleDisabled(m: OrgMember) {
     await refresh();
     emit("message", m.disabled ? "User enabled." : "User disabled.");
   } catch (e: unknown) {
-    const detail = (e as { data?: { detail?: string } })?.data?.detail;
-    emit("error", typeof detail === "string" ? detail : "Failed to update user.");
+    emit("error", errorDetail(e, "Failed to update user."));
   } finally {
     saving.value = false;
+  }
+}
+
+async function copyCredentials() {
+  if (!credentialNote.value) return;
+  const c = credentialNote.value;
+  try {
+    await navigator.clipboard.writeText(`Email: ${c.email}\nPassword: ${c.password}`);
+    emit("message", "Login details copied.");
+  } catch {
+    emit("error", "Could not copy — select the text instead.");
   }
 }
 
@@ -287,8 +382,8 @@ onMounted(async () => {
         <p class="mt-1 text-sm text-on-surface-variant">
           Create and edit users for {{ org?.legal_name || "your organization" }}.
           <template v-if="isPoliticalOrg">
-            HQ: Director-General &amp; Campaign Manager (full admin). Field: LGA Coordinator, Ward Coordinator &amp;
-            Field Agent (mobile app).
+            HQ: Director-General &amp; Campaign Manager (full admin). Field: LGA Coordinator, Ward Coordinator,
+            Supervisor &amp; Polling Unit Agent (mobile app). Any role can be changed to any other.
           </template>
           <template v-else>
             Admins manage roles; operators get a limited HQ surface.
@@ -308,6 +403,16 @@ onMounted(async () => {
       </button>
     </div>
 
+    <div v-if="credentialNote" class="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-on-surface">
+      <p class="font-semibold">Login details for {{ credentialNote.name }} — shown once</p>
+      <p class="mt-1 text-xs text-on-surface-variant">{{ credentialNote.reason }} Share these privately.</p>
+      <p class="mt-2 font-mono text-sm">Email: {{ credentialNote.email }}<br />Password: {{ credentialNote.password }}</p>
+      <div class="mt-3 flex gap-2">
+        <button type="button" class="h-9 rounded-lg bg-surface-container px-3 text-xs font-semibold" @click="copyCredentials">Copy</button>
+        <button type="button" class="h-9 rounded-lg bg-surface-container px-3 text-xs font-semibold" @click="credentialNote = null">Done</button>
+      </div>
+    </div>
+
     <div v-if="showForm" class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
       <h2 class="font-button-text text-lg font-bold text-primary">New organization user</h2>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -324,25 +429,19 @@ onMounted(async () => {
           />
         </label>
         <label class="block text-xs font-semibold text-outline">
-          Temporary password
-          <input
-            v-model="form.password"
-            type="password"
-            minlength="8"
-            class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface"
-          />
-        </label>
-        <label class="block text-xs font-semibold text-outline">
           Role
           <select v-model="form.role" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface">
-            <option value="org_admin">Admin (full org HQ)</option>
-            <option v-if="isPoliticalOrg" value="director_general">Director-General (full admin)</option>
-            <option v-if="isPoliticalOrg" value="campaign_manager">Campaign Manager (full admin)</option>
-            <option v-if="isPoliticalOrg" value="lga_supervisor">LGA Coordinator (mobile)</option>
-            <option v-if="isPoliticalOrg" value="ward_supervisor">Ward Coordinator (mobile)</option>
-            <option v-if="isPoliticalOrg" value="field_agent">Field Agent (mobile)</option>
-            <option value="org_operator">Operator (limited)</option>
+            <optgroup label="Dashboard (HQ)">
+              <option v-for="o in roleOptions.hq" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </optgroup>
+            <optgroup v-if="roleOptions.field.length" label="Field (mobile app)">
+              <option v-for="o in roleOptions.field" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </optgroup>
           </select>
+        </label>
+        <label class="block text-xs font-semibold text-outline">
+          Phone (optional)
+          <input v-model="form.phone" type="tel" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface" />
         </label>
         <label v-if="createNeedsTurf" class="block text-xs font-semibold text-outline">
           LGA
@@ -355,7 +454,7 @@ onMounted(async () => {
             <option v-for="l in lgas" :key="l" :value="l">{{ l }}</option>
           </select>
         </label>
-        <label v-if="createNeedsTurf && form.role !== 'lga_supervisor'" class="block text-xs font-semibold text-outline">
+        <label v-if="createNeedsWard" class="block text-xs font-semibold text-outline">
           Ward
           <select
             v-model="form.ward"
@@ -366,9 +465,25 @@ onMounted(async () => {
             <option v-for="w in wards" :key="w" :value="w">{{ w }}</option>
           </select>
         </label>
+        <label class="block text-xs font-semibold text-outline">
+          Password (optional)
+          <input
+            v-model="form.password"
+            type="password"
+            minlength="8"
+            autocomplete="new-password"
+            placeholder="Leave blank to generate one"
+            class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface"
+          />
+        </label>
+        <label class="flex items-center gap-2 self-end pb-2 text-sm text-on-surface">
+          <input v-model="form.sendLoginEmail" type="checkbox" class="h-4 w-4 accent-electric-pink" />
+          Email the login details to this person
+        </label>
       </div>
-      <p v-if="createNeedsTurf" class="mt-3 text-xs text-on-surface-variant">
-        Field roles create a mobile agent account — they sign in on the e-mobilize app, not HQ admin.
+      <p class="mt-3 text-xs text-on-surface-variant">
+        <template v-if="createNeedsTurf">Field roles sign in on the e-mobilize mobile app, not the dashboard. </template>
+        <template v-if="!form.sendLoginEmail && !form.password">A password will be generated and shown to you once. </template>
       </p>
       <div class="mt-4 flex justify-end gap-2">
         <button type="button" class="h-10 rounded-xl bg-surface-container px-4 text-sm font-semibold" @click="showForm = false">
@@ -380,7 +495,7 @@ onMounted(async () => {
           :disabled="saving"
           @click="createUser"
         >
-          {{ saving ? "Saving…" : createNeedsTurf ? "Create field agent" : "Create user" }}
+          {{ saving ? "Saving…" : `Add ${roleDisplay(form.role)}` }}
         </button>
       </div>
     </div>
@@ -404,30 +519,27 @@ onMounted(async () => {
           />
         </label>
         <label class="block text-xs font-semibold text-outline">
+          Role
+          <select v-model="editForm.role" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface">
+            <optgroup label="Dashboard (HQ)">
+              <option v-for="o in roleOptions.hq" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </optgroup>
+            <optgroup v-if="roleOptions.field.length" label="Field (mobile app)">
+              <option v-for="o in roleOptions.field" :key="o.value" :value="o.value">{{ o.label }}</option>
+              <option v-if="editForm.role === 'field_agent'" value="field_agent">Field Agent (old)</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="block text-xs font-semibold text-outline">
           New password (optional)
           <input
             v-model="editForm.password"
             type="password"
             minlength="8"
+            autocomplete="new-password"
             placeholder="Leave blank to keep current"
             class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface"
           />
-        </label>
-        <label class="block text-xs font-semibold text-outline">
-          Role
-          <select v-model="editForm.role" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface">
-            <template v-if="editingIsAgent">
-              <option value="lga_supervisor">LGA Coordinator (mobile)</option>
-              <option value="ward_supervisor">Ward Coordinator (mobile)</option>
-              <option value="field_agent">Field Agent (mobile)</option>
-            </template>
-            <template v-else>
-              <option value="org_admin">Admin (full org HQ)</option>
-              <option v-if="isPoliticalOrg" value="director_general">Director-General (full admin)</option>
-              <option v-if="isPoliticalOrg" value="campaign_manager">Campaign Manager (full admin)</option>
-              <option value="org_operator">Operator (limited)</option>
-            </template>
-          </select>
         </label>
         <label v-if="editNeedsTurf" class="block text-xs font-semibold text-outline">
           LGA
@@ -440,7 +552,7 @@ onMounted(async () => {
             <option v-for="l in lgas" :key="l" :value="l">{{ l }}</option>
           </select>
         </label>
-        <label v-if="editNeedsTurf && editForm.role !== 'lga_supervisor'" class="block text-xs font-semibold text-outline">
+        <label v-if="editNeedsWard" class="block text-xs font-semibold text-outline">
           Ward
           <select
             v-model="editForm.ward"
@@ -451,7 +563,15 @@ onMounted(async () => {
             <option v-for="w in wards" :key="w" :value="w">{{ w }}</option>
           </select>
         </label>
+        <label class="flex items-center gap-2 text-sm text-on-surface sm:col-span-2">
+          <input v-model="editForm.sendLoginEmail" type="checkbox" class="h-4 w-4 accent-electric-pink" />
+          Email new login details (sets the password above, or a new generated one)
+        </label>
       </div>
+      <p v-if="editChangesKind" class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-on-surface">
+        {{ editingIsAgent ? "This moves them from the mobile app to the dashboard." : "This moves them from the dashboard to the mobile app." }}
+        Their password stays the same unless you set or email a new one. Their earlier reports stay on record.
+      </p>
       <div class="mt-4 flex justify-end gap-2">
         <button type="button" class="h-10 rounded-xl bg-surface-container px-4 text-sm font-semibold" @click="cancelEdit">
           Cancel

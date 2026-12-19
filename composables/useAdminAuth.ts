@@ -242,6 +242,13 @@ export function useAdminAuth() {
     isLoggedIn: computed(() => !!token.value),
     isSuperAdmin: computed(() => (admin.value?.role || "super_admin") === "super_admin"),
     isImpersonating: computed(() => !!admin.value?.impersonating),
+    /** Organization owners/admins/DG/campaign managers (and a super admin inside an organization). */
+    isOrgManager: computed(() => {
+      const role = admin.value?.role || "super_admin";
+      if (role === "super_admin") return !!admin.value?.impersonating;
+      if (role === "state_admin") return !!admin.value?.org_id;
+      return ["org_owner", "org_admin", "director_general", "campaign_manager"].includes(role);
+    }),
     apiBase,
   };
 }

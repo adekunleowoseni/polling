@@ -82,6 +82,19 @@
               <span class="text-left leading-snug">{{ link.label }}</span>
             </NuxtLink>
           </div>
+          <div v-if="setupLinks.length" class="flex flex-col gap-1">
+            <p class="px-3 pt-2 font-label-caps text-[10px] font-semibold uppercase tracking-wider text-on-primary-container">Setup</p>
+            <NuxtLink
+              v-for="link in setupLinks"
+              :key="link.to"
+              :to="link.to"
+              class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors"
+              :class="route.path === link.to ? 'bg-surface-container-lowest/10 font-bold text-pure-white' : 'text-on-primary-container hover:bg-surface-container-lowest/5 hover:text-pure-white'"
+            >
+              <span class="material-symbols-outlined text-[20px]">{{ link.icon }}</span>
+              <span class="text-left leading-snug">{{ link.label }}</span>
+            </NuxtLink>
+          </div>
           <AdminFieldTeamSidebar v-if="canAccessTab('hierarchy')" />
         </nav>
       </div>
@@ -201,7 +214,7 @@ import { ADMIN_NAV, ADMIN_NAV_GROUPS, type AdminTabId } from "~/composables/useA
 
 const router = useRouter();
 const route = useRoute();
-const { admin, canAccessTab, clear, isSuperAdmin, isImpersonating, authHeaders, apiBase, persistSession, refreshMe } =
+const { admin, canAccessTab, clear, isSuperAdmin, isOrgManager, isImpersonating, authHeaders, apiBase, persistSession, refreshMe } =
   useAdminAuth();
 const {
   activeTab,
@@ -229,8 +242,17 @@ const electionDayLinks = computed(() => [
   { to: "/admin/inspections", label: "Material inspections", icon: "inventory" },
   { to: "/admin/situation/election-days", label: "Election days", icon: "event" },
   { to: "/admin/situation/rules", label: "Rule set", icon: "rule" },
-  ...(isSuperAdmin.value ? [{ to: "/admin/geography", label: "LGAs and wards", icon: "account_tree" }] : []),
 ]);
+
+/** Shared setup pages: geography (everyone shares it) and per-organization SMS sender IDs. */
+const setupLinks = computed(() =>
+  isSuperAdmin.value || isOrgManager.value
+    ? [
+        { to: "/admin/geography", label: "LGAs, wards & units", icon: "account_tree" },
+        { to: "/admin/sms-senders", label: "SMS sender IDs", icon: "sms" },
+      ]
+    : [],
+);
 
 /** Real reachability of the backend, not a decorative uptime figure. */
 const apiHealth = ref<"checking" | "ok" | "down">("checking");
