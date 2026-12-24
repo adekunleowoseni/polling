@@ -1528,8 +1528,12 @@ watch(
 
 onMounted(async () => {
   if (!requireAgent()) return;
+  const me = await fetchMe();
+  if (me?.must_change_password) {
+    await navigateTo("/agent/set-password");
+    return;
+  }
   await loadLgas();
-  await fetchMe();
   await applyAgentLocation();
   await Promise.all([
     loadUnits(),

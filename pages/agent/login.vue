@@ -180,7 +180,13 @@ async function onSubmit() {
   error.value = "";
   try {
     if (mode.value === "login") {
-      await login(email.value, password.value);
+      const session = await login(email.value, password.value);
+      if (session.agent.must_change_password) {
+        // Signed in with their first name: they set their own password first. Kept in memory only.
+        useState<string | null>("agentLoginPassword").value = password.value;
+        await router.push("/agent/set-password");
+        return;
+      }
     } else {
       await register(name.value, email.value, password.value, lga.value, ward.value);
     }

@@ -5,6 +5,8 @@ export type Agent = {
   lga: string | null;
   ward: string | null;
   created_at: string;
+  /** Imported with their first name as password: must set their own before using the dashboard. */
+  must_change_password?: boolean;
 };
 const TOKEN_KEY = "lado_agent_token";
 const AGENT_KEY = "lado_agent";
@@ -91,6 +93,15 @@ export function useAgentAuth() {
     }
   }
 
+  async function changePassword(currentPassword: string, newPassword: string) {
+    await $fetch(`${apiBase}/agents/me/password`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: { current_password: currentPassword, new_password: newPassword },
+    });
+    return fetchMe();
+  }
+
   function requireAgent() {
     if (!ready.value) loadFromStorage();
     if (!token.value) {
@@ -112,6 +123,7 @@ export function useAgentAuth() {
     login,
     register,
     fetchMe,
+    changePassword,
     clear,
     requireAgent,
     isLoggedIn: computed(() => !!token.value),
