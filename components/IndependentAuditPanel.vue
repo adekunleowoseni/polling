@@ -3,9 +3,26 @@ type PartyCandidate = {
   id: string;
   name: string;
   post?: string;
+  contest?: string | null;
+  district?: string | null;
   has_photo?: boolean;
   photo_url?: string | null;
   photo_updated_at?: string | null;
+};
+
+type AuditContest = {
+  code: string;
+  label: string;
+  short: string;
+  district_kind: string | null;
+  district_kind_label: string | null;
+};
+
+type AuditElections = {
+  days: { date: string; label: string; contests: AuditContest[] }[];
+  default_day: string | null;
+  default_contest: string | null;
+  legacy_label: string | null;
 };
 
 type AuditParty = {
@@ -49,6 +66,21 @@ type AuditLgaRow = {
   total_votes: number;
   write_in: number;
   clean: boolean;
+  /** In a district's LGA rows: the LGA's wards in that district (empty: all of them). */
+  wards?: string[];
+};
+
+type AuditDistrict = {
+  name: string;
+  pu_total: number;
+  uploaded: number;
+  collated: number;
+  progress_pct: number;
+  party_votes: Record<string, number>;
+  total_votes: number;
+  clean: boolean;
+  standings: AuditStanding[];
+  lgas: AuditLgaRow[];
 };
 
 type AuditBoard = {
@@ -56,6 +88,12 @@ type AuditBoard = {
   election: string;
   unofficial: boolean;
   updated_at: string | null;
+  election_day?: string | null;
+  contest?: string | null;
+  contest_label?: string | null;
+  district_kind?: string | null;
+  district_kind_label?: string | null;
+  districts?: AuditDistrict[];
   parties: AuditParty[];
   totals: {
     polling_units: number;
@@ -77,6 +115,7 @@ type AuditWard = {
   pu_total: number;
   uploaded: number;
   progress_pct: number;
+  district?: string | null;
 };
 
 type AuditUnit = {
@@ -92,10 +131,12 @@ type AuditUnit = {
   accredited_voters: number | null;
   registered_voters: number | null;
   irev: boolean | null;
+  district?: string | null;
 };
 
 type AuditExplorer = {
   lga: string;
+  contest?: string | null;
   pu_total: number;
   uploaded: number;
   progress_pct: number;
@@ -128,8 +169,91 @@ const lgaQuery = ref("");
 const zoom = ref(1);
 const sheetOpen = ref(false);
 const expandedMatrix = ref("");
-const matrixLevel = ref<"lga" | "ward" | "pu">("lga");
+const matrixLevel = ref<"district" | "lga" | "ward" | "pu">("lga");
 const matrixLoading = ref(false);
+
+// Which election the board shows. Each election has its own EC8A and votes at the same polling
+// unit, so they are never added together. An empty contest: results recorded before elections
+// were told apart (the legacy option).
+const elections = ref<AuditElections | null>(null);
+const electionDay = ref("");
+const electionContest = ref("");
+// Senate, House of Reps and House of Assembly: each district is its own race.
+const standingsDistrict = ref("");
+const matrixDistrict = ref("");
+
+type ElectionOption = { key: string; day: string; contest: string; label: string; group: string };
+
+const electionOptions = computed<ElectionOption[]>(() => {
+  const options: ElectionOption[] = [];
+  for (const day of elections.value?.days ?? []) {
+    for (const c of day.contests) {
+      options.push({ key: `${day.date}|${c.code}`, day: day.date, contest: c.code, label: c.short || c.label, group: formatDay(day.date) });
+    }
+  }
+  if (elections.value?.legacy_label) {
+    options.push({ key: "|", day: "", contest: "", label: elections.value.legacy_label, group: "Earlier" });
+  }
+  return options;
+});
+
+const electionGroups = computed(() => {
+  const groups: { name: string; options: ElectionOption[] }[] = [];
+  for (const option of electionOptions.value) {
+    const last = groups[groups.length - 1];
+    if (last && last.name === option.group) last.options.push(option);
+    else groups.push({ name: option.group, options: [option] });
+  }
+  return groups;
+});
+
+const electionKey = computed(() => `${electionDay.value}|${electionContest.value}`);
+
+function electionQuery(): Record<string, string> {
+  if (!electionContest.value) return {};
+  return electionDay.value ? { day: electionDay.value, contest: electionContest.value } : { contest: electionContest.value };
+}
+
+const isDistrictContest = computed(() => Boolean(board.value?.district_kind));
+const districtKindLabel = computed(() => board.value?.district_kind_label || "District");
+const districts = computed<AuditDistrict[]>(() => board.value?.districts ?? []);
+const selectedStandingsDistrict = computed(
+  () => districts.value.find((row) => row.name === standingsDistrict.value) || null,
+);
+const selectedMatrixDistrict = computed(() => districts.value.find((row) => row.name === matrixDistrict.value) || null);
+
+/** Party leading each district, and how many districts each party leads. */
+const seatsLeading = computed(() => {
+  const counts: Record<string, number> = {};
+  for (const row of districts.value) {
+    const top = row.standings[0];
+    if (top && top.votes > 0) counts[top.code] = (counts[top.code] || 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+});
+
+function districtLeader(row: AuditDistrict) {
+  const top = row.standings[0];
+  return top && top.votes > 0 ? top : null;
+}
+
+/** LGA rows at the matrix's LGA level: a district's LGAs (or parts of them), else all LGAs. */
+const matrixLgaRows = computed<AuditLgaRow[]>(() =>
+  isDistrictContest.value ? selectedMatrixDistrict.value?.lgas ?? [] : board.value?.lgas ?? [],
+);
+
+/** Wards of the open LGA that belong to the open district (null: every ward). */
+const allowedWards = computed<Set<string> | null>(() => {
+  if (!isDistrictContest.value || !selectedMatrixDistrict.value) return null;
+  const row = selectedMatrixDistrict.value.lgas.find((lga) => lga.name === selectedLga.value);
+  return row?.wards?.length ? new Set(row.wards) : null;
+});
+
+const matrixWards = computed<AuditWard[]>(() => {
+  const wards = explorer.value?.wards ?? [];
+  const allowed = allowedWards.value;
+  return allowed ? wards.filter((ward) => allowed.has(ward.name)) : wards;
+});
 
 const tabs = [
   { id: "standings" as const, label: "Standings", full: "State Standings", icon: "leaderboard" },
@@ -144,6 +268,10 @@ const matrixParties = computed(() => board.value?.parties ?? []);
 
 const scopedStandings = computed<AuditStanding[]>(() => {
   const parties = standingParties.value;
+  // District elections: a district's own standings, with its candidates; else party totals.
+  if (isDistrictContest.value) {
+    return selectedStandingsDistrict.value?.standings ?? board.value?.standings ?? [];
+  }
   const lga = standingsLga.value
     ? (board.value?.lgas ?? []).find((row) => row.name === standingsLga.value)
     : null;
@@ -188,6 +316,7 @@ const scopedStandings = computed<AuditStanding[]>(() => {
 });
 
 const scopedTotal = computed(() => {
+  if (isDistrictContest.value && selectedStandingsDistrict.value) return selectedStandingsDistrict.value.total_votes;
   const lga = standingsLga.value
     ? (board.value?.lgas ?? []).find((row) => row.name === standingsLga.value)
     : null;
@@ -195,7 +324,18 @@ const scopedTotal = computed(() => {
   return board.value?.totals.total_votes ?? scopedStandings.value.reduce((sum, row) => sum + row.votes, 0);
 });
 
-const leader = computed(() => scopedStandings.value.find((row) => row.votes > 0) || null);
+// No statewide leader in a district election: each district is its own race.
+const leader = computed(() =>
+  isDistrictContest.value && !selectedStandingsDistrict.value
+    ? null
+    : scopedStandings.value.find((row) => row.votes > 0) || null,
+);
+
+const filteredDistricts = computed(() => {
+  const query = lgaQuery.value.trim().toLowerCase();
+  if (!query) return districts.value;
+  return districts.value.filter((row) => row.name.toLowerCase().includes(query));
+});
 
 const donutStyle = computed(() => {
   const rows = scopedStandings.value;
@@ -278,7 +418,15 @@ const selectedUnit = computed(() => {
   return units.find((unit) => unit.code === selectedUnitCode.value) || wardUnits.value[0] || null;
 });
 
-const transcribedParties = computed(() => standingParties.value);
+// Parties on the unit's sheet, with their candidates in this election: in a district election,
+// the candidates of the unit's own district.
+const transcribedParties = computed<(AuditParty | AuditStanding)[]>(() => {
+  const district = selectedUnit.value?.district;
+  const row = isDistrictContest.value && district ? districts.value.find((d) => d.name === district) : null;
+  if (!row) return standingParties.value;
+  const byCode = new Map(row.standings.map((s) => [s.code, s]));
+  return standingParties.value.map((party) => byCode.get(party.code) ?? party);
+});
 const transcribedSum = computed(() => {
   const unit = selectedUnit.value;
   if (!unit) return 0;
@@ -310,7 +458,7 @@ type MatrixWardRow = {
 };
 
 const matrixWardRows = computed<MatrixWardRow[]>(() => {
-  const wards = explorer.value?.wards ?? [];
+  const wards = matrixWards.value;
   const units = explorer.value?.units ?? [];
   const parties = matrixParties.value;
   return wards.map((ward) => {
@@ -337,16 +485,18 @@ const matrixWardRows = computed<MatrixWardRow[]>(() => {
 });
 
 const matrixBreadcrumb = computed(() => {
-  if (matrixLevel.value === "pu") {
-    return `${selectedLga.value} · ${selectedWard.value || "Ward"}`;
-  }
-  if (matrixLevel.value === "ward") return selectedLga.value || "LGA";
-  return "Ogun State";
+  const top = isDistrictContest.value ? [board.value?.contest_label || "Election", matrixDistrict.value] : ["Ogun State"];
+  if (matrixLevel.value === "pu") return [...top, selectedLga.value, selectedWard.value || "Ward"].filter(Boolean).join(" · ");
+  if (matrixLevel.value === "ward") return [...top, selectedLga.value || "LGA"].filter(Boolean).join(" · ");
+  if (matrixLevel.value === "lga" && isDistrictContest.value) return top.filter(Boolean).join(" · ");
+  return board.value?.contest_label || "Ogun State";
 });
 
 const matrixTitle = computed(() => {
   if (matrixLevel.value === "pu") return `${selectedWard.value || "Ward"} polling units`;
   if (matrixLevel.value === "ward") return `${selectedLga.value} wards`;
+  if (matrixLevel.value === "district") return `${districtKindLabel.value} collation matrix`;
+  if (isDistrictContest.value) return `${matrixDistrict.value}: local governments`;
   return "LGA collation matrix";
 });
 
@@ -355,9 +505,12 @@ const matrixSubtitle = computed(() => {
     return `${selectedWardMeta.value?.uploaded ?? 0}/${selectedWardMeta.value?.pu_total ?? 0} uploaded · tap a polling unit for EC8A`;
   }
   if (matrixLevel.value === "ward") {
-    return `${explorer.value?.wards.length ?? 0} wards · tap a ward to open polling units`;
+    return `${matrixWards.value.length} wards · tap a ward to open polling units`;
   }
-  return `Votes by party across ${board.value?.lgas.length ?? 0} local governments · tap an LGA to open wards`;
+  if (matrixLevel.value === "district") {
+    return `Votes by party in each of ${districts.value.length} ${districtKindLabel.value.toLowerCase()}s · tap one to open its local governments`;
+  }
+  return `Votes by party across ${matrixLgaRows.value.length} local governments · tap an LGA to open wards`;
 });
 
 function auditUrl(path: string, query?: Record<string, string>) {
@@ -378,7 +531,7 @@ async function fetchJson<T>(path: string, query?: Record<string, string>): Promi
 watch(activeTab, (tab) => {
   sheetOpen.value = false;
   if (tab === "explorer") void ensureExplorer();
-  if (tab === "matrix" && matrixLevel.value !== "lga") {
+  if (tab === "matrix" && (matrixLevel.value === "ward" || matrixLevel.value === "pu")) {
     // Keep drill state when returning to matrix; ensure explorer data for current LGA.
     if (selectedLga.value) void ensureExplorer();
   }
@@ -389,13 +542,49 @@ watch(selectedLga, (name, previous) => {
   if (activeTab.value === "explorer") void loadExplorer(name);
 });
 
+watch(electionKey, (key, previous) => {
+  if (key === previous) return;
+  // A new election: its own totals, districts and sheets.
+  standingsDistrict.value = "";
+  standingsLga.value = "";
+  matrixDistrict.value = "";
+  matrixLevel.value = "lga";
+  explorer.value = null;
+  sheetOpen.value = false;
+  void loadBoard().then(() => {
+    if (activeTab.value === "explorer") void ensureExplorer();
+  });
+});
+
+function chooseElection(option: ElectionOption) {
+  electionDay.value = option.day;
+  electionContest.value = option.contest;
+}
+
+async function loadElections() {
+  try {
+    const data = await fetchJson<AuditElections>("/public/audit/elections");
+    elections.value = data;
+    electionDay.value = data.default_day || "";
+    electionContest.value = data.default_contest || "";
+  } catch {
+    elections.value = null;
+  }
+}
+
 async function loadBoard() {
   loading.value = true;
   error.value = "";
   try {
-    const data = await fetchJson<AuditBoard>("/public/audit/board");
+    const data = await fetchJson<AuditBoard>("/public/audit/board", electionQuery());
     board.value = data;
     if (!selectedLga.value && data.lgas.length) selectedLga.value = data.lgas[0].name;
+    if (data.district_kind) {
+      if (!data.districts?.some((row) => row.name === matrixDistrict.value)) matrixDistrict.value = "";
+      if (!matrixDistrict.value) matrixLevel.value = "district";
+    } else if (matrixLevel.value === "district") {
+      matrixLevel.value = "lga";
+    }
   } catch {
     error.value = "Could not load the Ogun collation dashboard. Try again shortly.";
     board.value = null;
@@ -407,7 +596,7 @@ async function loadBoard() {
 async function ensureExplorer() {
   if (!selectedLga.value && board.value?.lgas.length) selectedLga.value = board.value.lgas[0].name;
   if (!selectedLga.value) return;
-  if (explorer.value?.lga === selectedLga.value) return;
+  if (explorer.value?.lga === selectedLga.value && (explorer.value?.contest || "") === electionContest.value) return;
   await loadExplorer(selectedLga.value);
 }
 
@@ -416,12 +605,13 @@ async function loadExplorer(lga: string, preferredWard?: string) {
   matrixLoading.value = activeTab.value === "matrix";
   sheetOpen.value = false;
   try {
-    const data = await fetchJson<AuditExplorer>("/public/audit/explorer", { lga });
+    const data = await fetchJson<AuditExplorer>("/public/audit/explorer", { lga, ...electionQuery() });
     explorer.value = data;
     selectedLga.value = data.lga;
+    const wards = allowedWards.value ? data.wards.filter((ward) => allowedWards.value?.has(ward.name)) : data.wards;
     const firstWard =
-      (preferredWard && data.wards.some((ward) => ward.name === preferredWard) && preferredWard) ||
-      data.wards[0]?.name ||
+      (preferredWard && wards.some((ward) => ward.name === preferredWard) && preferredWard) ||
+      wards[0]?.name ||
       "";
     selectedWard.value = firstWard;
     const firstUnit =
@@ -442,12 +632,29 @@ function selectStandingLga(name: string) {
   standingsLga.value = standingsLga.value === name ? "" : name;
 }
 
+function selectStandingDistrict(name: string) {
+  standingsDistrict.value = standingsDistrict.value === name ? "" : name;
+}
+
 function openLgaInExplorer(name: string) {
   selectedLga.value = name;
   standingsLga.value = name;
   activeTab.value = "explorer";
-  matrixLevel.value = "lga";
+  matrixLevel.value = isDistrictContest.value ? "district" : "lga";
   void loadExplorer(name);
+}
+
+function openDistrictInMatrix(name: string) {
+  matrixDistrict.value = name;
+  matrixLevel.value = "lga";
+  activeTab.value = "matrix";
+}
+
+function openMatrixDistrict(name: string) {
+  matrixDistrict.value = name;
+  matrixLevel.value = "lga";
+  expandedMatrix.value = "";
+  sheetOpen.value = false;
 }
 
 async function openMatrixLga(name: string) {
@@ -473,8 +680,15 @@ function matrixBack() {
   if (matrixLevel.value === "ward") {
     matrixLevel.value = "lga";
     selectedWard.value = "";
+    return;
+  }
+  if (matrixLevel.value === "lga" && isDistrictContest.value) {
+    matrixLevel.value = "district";
+    matrixDistrict.value = "";
   }
 }
+
+const matrixAtTop = computed(() => (isDistrictContest.value ? matrixLevel.value === "district" : matrixLevel.value === "lga"));
 
 function selectWard(name: string) {
   selectedWard.value = name;
@@ -537,15 +751,19 @@ function openOriginal(unit: AuditUnit | null) {
 function exportCsv() {
   if (!board.value) return;
   const parties = matrixParties.value;
+  // A district election exports its districts (each its own race); else the LGAs.
+  const byDistrict = isDistrictContest.value && !matrixDistrict.value;
+  const rows: { name: string; uploaded: number; pu_total: number; progress_pct: number; clean: boolean; party_votes: Record<string, number>; total_votes: number }[] =
+    byDistrict ? districts.value : matrixLgaRows.value;
   const headers = [
-    "LOCAL GOVERNMENT AREA",
+    byDistrict ? districtKindLabel.value.toUpperCase() : "LOCAL GOVERNMENT AREA",
     "PROGRESS",
     "AUDIT STATUS",
     ...parties.map((party) => party.code),
     "TOTAL VOTES",
   ];
   const lines = [headers.join(",")];
-  for (const row of board.value.lgas) {
+  for (const row of rows) {
     const status = row.clean ? "100% Clean" : row.uploaded ? "Verified" : "Pending";
     lines.push(
       [
@@ -561,9 +779,19 @@ function exportCsv() {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "ogun-lga-collation-matrix.csv";
+  const slug = [board.value.contest || "earlier", electionDay.value, matrixDistrict.value]
+    .filter(Boolean)
+    .join("-")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+  link.download = `ogun-${slug}-${byDistrict ? "district" : "lga"}-collation-matrix.csv`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function formatDay(iso: string) {
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 function topParties(row: AuditLgaRow, count = 3) {
@@ -573,8 +801,10 @@ function topParties(row: AuditLgaRow, count = 3) {
     .slice(0, count);
 }
 
-onMounted(() => {
-  void loadBoard();
+onMounted(async () => {
+  await loadElections();
+  // Choosing an election loads its board (watch above); with none chosen, load it here.
+  if (electionKey.value === "|") void loadBoard();
 });
 </script>
 
@@ -612,7 +842,7 @@ onMounted(() => {
       <div class="max-w-3xl">
         <div class="mb-2 flex flex-wrap items-center gap-3">
           <span class="rounded-full bg-primary px-2.5 py-0.5 font-label-caps text-[11px] uppercase tracking-wider text-pure-white">
-            Ogun State 2026
+            {{ board?.election || "Ogun State" }}
           </span>
           <span class="rounded-full bg-secondary-fixed px-2.5 py-0.5 font-label-caps text-[11px] font-medium text-on-secondary-fixed">
             Independent Collation
@@ -653,6 +883,44 @@ onMounted(() => {
           <span class="truncate">Export Matrix CSV</span>
         </button>
       </div>
+    </div>
+
+    <!-- Election picker: every view below is of one election -->
+    <div
+      v-if="electionOptions.length > 1 || (electionOptions.length === 1 && electionOptions[0].contest)"
+      class="mb-6 rounded-2xl bg-surface-container-lowest p-4 shadow-sm"
+    >
+      <p class="font-label-caps text-on-surface-variant">Election</p>
+      <div class="mt-2 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-6">
+        <div
+          v-for="group in electionGroups"
+          :key="group.name"
+          class="flex flex-wrap items-center gap-2"
+          role="tablist"
+          :aria-label="`Elections on ${group.name}`"
+        >
+          <span class="mr-1 font-label-caps text-[11px] text-outline">{{ group.name }}</span>
+          <button
+            v-for="option in group.options"
+            :key="option.key"
+            type="button"
+            role="tab"
+            :aria-selected="electionKey === option.key"
+            class="inline-flex h-9 items-center rounded-xl px-3 font-button-text text-xs font-semibold transition"
+            :class="
+              electionKey === option.key
+                ? 'bg-deep-navy text-pure-white'
+                : 'bg-surface-container-low text-primary hover:bg-surface-container'
+            "
+            @click="chooseElection(option)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
+      <p v-if="isDistrictContest" class="mt-2 font-body-md text-xs text-on-surface-variant">
+        {{ board?.contest_label }} is won seat by seat: each {{ districtKindLabel.toLowerCase() }} has its own candidates and result.
+      </p>
     </div>
 
     <p
@@ -711,7 +979,10 @@ onMounted(() => {
           {{ formatNum(board?.totals.total_votes ?? 0) }}
         </p>
         <p class="mt-1 font-label-caps text-xs text-outline">
-          <span v-if="board?.totals.leading_code">
+          <span v-if="isDistrictContest && seatsLeading.length">
+            Leading {{ seatsLeading.map(([code, n]) => `${code} ${n}`).join(" · ") }} of {{ districts.length }} seats
+          </span>
+          <span v-else-if="board?.totals.leading_code">
             Lead {{ board.totals.leading_code }} · {{ formatPct(board.totals.leading_share, 1) }}
           </span>
           <span v-else>Breakdown pending</span>
@@ -748,19 +1019,29 @@ onMounted(() => {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p class="font-label-caps text-on-surface-variant">
-                {{ standingsLga || "Ogun State" }}
+                <template v-if="isDistrictContest">
+                  {{ board?.contest_label }} · {{ standingsDistrict || `All ${districts.length} ${districtKindLabel.toLowerCase()}s` }}
+                </template>
+                <template v-else>
+                  {{ board?.contest_label ? `${board.contest_label} · ` : "" }}{{ standingsLga || "Ogun State" }}
+                </template>
               </p>
               <h2 class="mt-1 font-headline-md text-xl font-bold text-primary">
-                {{ standingsLga ? "LGA party standings" : "State party standings" }}
+                <template v-if="isDistrictContest">
+                  {{ standingsDistrict ? `${districtKindLabel} standings` : "Party votes across all seats" }}
+                </template>
+                <template v-else>
+                  {{ standingsLga ? "LGA party standings" : "State party standings" }}
+                </template>
               </h2>
             </div>
             <button
-              v-if="standingsLga"
+              v-if="standingsLga || standingsDistrict"
               type="button"
               class="rounded-xl bg-surface-container px-3 py-1.5 font-label-caps text-[11px] font-semibold text-primary transition hover:bg-surface-container-high"
-              @click="standingsLga = ''"
+              @click="standingsLga = ''; standingsDistrict = ''"
             >
-              All LGAs
+              {{ isDistrictContest ? "All seats" : "All LGAs" }}
             </button>
           </div>
 
@@ -807,12 +1088,15 @@ onMounted(() => {
                 </div>
                 <div class="min-w-0 text-center sm:text-left">
                   <p class="font-headline-md text-xl font-bold text-primary">
-                    {{ leader ? displayName(leader) : "Awaiting party totals" }}
+                    {{ leader ? displayName(leader) : isDistrictContest && !standingsDistrict ? "Choose a seat" : "Awaiting party totals" }}
                   </p>
                   <p class="mt-1 font-body-md text-sm text-on-surface-variant">
                     <span v-if="leader">
                       {{ leader.code }} · {{ leader.name }} · {{ formatNum(leader.votes) }} ·
                       {{ formatPct(leader.share, 1) }}
+                    </span>
+                    <span v-else-if="isDistrictContest && !standingsDistrict">
+                      Each {{ districtKindLabel.toLowerCase() }} is its own race. Pick one to see its candidates and leader.
                     </span>
                     <span v-else>Select an LGA or wait for transcribed EC8A party boxes.</span>
                   </p>
@@ -862,7 +1146,8 @@ onMounted(() => {
           <h3 class="font-headline-md text-lg font-bold text-primary">Vote share by party</h3>
           <p class="mt-1 font-body-md text-sm text-on-surface-variant">
             {{ scopedStandings.length }} parties
-            <span v-if="standingsLga"> in {{ standingsLga }}</span>
+            <span v-if="isDistrictContest && standingsDistrict"> in {{ standingsDistrict }}</span>
+            <span v-else-if="standingsLga"> in {{ standingsLga }}</span>
           </p>
           <div class="mt-5 space-y-4">
             <div
@@ -978,7 +1263,73 @@ onMounted(() => {
         </div>
       </div>
 
-      <aside class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm">
+      <aside v-if="isDistrictContest" class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm">
+        <div class="border-b border-outline-variant/20 px-4 py-4">
+          <h2 class="font-headline-md text-lg font-bold text-primary">{{ districtKindLabel }}s</h2>
+          <p class="mt-0.5 font-body-md text-sm text-on-surface-variant">Tap a seat for its candidates and leader</p>
+          <div class="relative mt-3">
+            <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-outline">
+              search
+            </span>
+            <input
+              v-model="lgaQuery"
+              type="search"
+              :placeholder="`Search ${districtKindLabel.toLowerCase()}`"
+              class="h-11 w-full rounded-xl border-0 bg-surface-container-low pl-10 pr-3 font-body-md text-sm text-on-surface outline-none ring-1 ring-outline-variant/30 placeholder:text-outline focus:ring-2 focus:ring-primary/30"
+            />
+          </div>
+        </div>
+        <div class="lg:max-h-[70vh] lg:overflow-y-auto lg:overscroll-contain">
+          <button
+            type="button"
+            class="flex min-h-12 w-full items-center justify-between gap-3 border-b border-outline-variant/15 px-4 py-3 text-left transition"
+            :class="!standingsDistrict ? 'bg-action-green/10' : 'hover:bg-surface-container-low'"
+            @click="standingsDistrict = ''"
+          >
+            <div>
+              <p class="font-button-text text-sm font-semibold text-on-surface">All seats</p>
+              <p class="text-[11px] text-outline">Party votes added across {{ districts.length }} seats</p>
+            </div>
+          </button>
+          <div
+            v-for="row in filteredDistricts"
+            :key="row.name"
+            class="flex min-h-12 w-full items-center justify-between gap-3 border-b border-outline-variant/15 px-4 py-3"
+            :class="standingsDistrict === row.name ? 'bg-action-green/10' : ''"
+          >
+            <button type="button" class="min-w-0 flex-1 text-left" @click="selectStandingDistrict(row.name)">
+              <p class="truncate font-button-text text-sm font-semibold text-on-surface">{{ row.name }}</p>
+              <p class="truncate text-[11px] text-outline">
+                <template v-if="districtLeader(row)">
+                  <span class="font-bold" :style="{ color: districtLeader(row)!.color }">{{ districtLeader(row)!.code }}</span>
+                  leads · {{ displayName(districtLeader(row)!) }} ·
+                </template>
+                {{ row.uploaded }}/{{ row.pu_total }} PUs
+              </p>
+            </button>
+            <div class="flex shrink-0 flex-col items-end gap-1">
+              <span
+                class="rounded-full px-2 py-0.5 font-label-caps text-[10px] font-bold"
+                :class="row.progress_pct >= 100 ? 'bg-action-green/15 text-deep-navy' : 'bg-secondary-fixed text-on-secondary-fixed'"
+              >
+                {{ formatPct(row.progress_pct) }}
+              </span>
+              <button
+                type="button"
+                class="font-label-caps text-[10px] font-semibold text-electric-pink hover:underline"
+                @click="openDistrictInMatrix(row.name)"
+              >
+                Matrix →
+              </button>
+            </div>
+          </div>
+          <p v-if="!filteredDistricts.length" class="px-4 py-8 text-center text-sm text-outline">
+            {{ districts.length ? "No matching seat." : "No districts are set up. Set them on the geography page." }}
+          </p>
+        </div>
+      </aside>
+
+      <aside v-else class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm">
         <div class="border-b border-outline-variant/20 px-4 py-4">
           <h2 class="font-headline-md text-lg font-bold text-primary">Local governments</h2>
           <p class="mt-0.5 font-body-md text-sm text-on-surface-variant">Tap an LGA to scope standings</p>
@@ -1086,6 +1437,8 @@ onMounted(() => {
               </h2>
               <p class="text-[11px] text-outline">
                 {{ selectedWardMeta?.uploaded ?? 0 }}/{{ selectedWardMeta?.pu_total ?? 0 }} uploaded
+                <span v-if="board?.contest_label"> · {{ board.contest_label }}</span>
+                <span v-if="selectedWardMeta?.district"> · {{ selectedWardMeta.district }}</span>
               </p>
             </div>
             <div class="relative w-full sm:max-w-[12rem]">
@@ -1141,7 +1494,7 @@ onMounted(() => {
                 {{ selectedUnit?.name || "Select a polling unit" }}
               </p>
               <p class="truncate text-[11px] text-outline">
-                {{ selectedUnit?.code || "—" }} · {{ selectedWard || "—" }} · {{ selectedLga }}
+                {{ selectedUnit?.code || "—" }} · {{ selectedWard || "—" }} · {{ selectedLga }}<template v-if="board?.contest_label"> · {{ board.contest_label }}</template><template v-if="selectedUnit?.district"> ({{ selectedUnit.district }})</template>
               </p>
             </div>
             <button
@@ -1256,7 +1609,7 @@ onMounted(() => {
         <div class="min-w-0">
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <button
-              v-if="matrixLevel !== 'lga'"
+              v-if="!matrixAtTop"
               type="button"
               class="inline-flex h-9 items-center gap-1 rounded-xl bg-surface-container-low px-3 font-button-text text-xs font-semibold text-primary transition hover:bg-surface-container"
               @click="matrixBack"
@@ -1272,7 +1625,7 @@ onMounted(() => {
           <p class="mt-1 font-body-md text-sm text-on-surface-variant">{{ matrixSubtitle }}</p>
         </div>
         <button
-          v-if="matrixLevel === 'lga'"
+          v-if="matrixAtTop || matrixLevel === 'lga'"
           type="button"
           class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 font-button-text text-sm font-semibold text-pure-white shadow-sm transition hover:opacity-95"
           @click="exportCsv"
@@ -1282,15 +1635,115 @@ onMounted(() => {
         </button>
       </div>
 
-      <p v-if="matrixLoading || (matrixLevel !== 'lga' && explorerLoading)" class="rounded-2xl bg-surface-container-lowest px-5 py-10 text-center text-sm text-outline shadow-sm">
+      <p v-if="matrixLoading || ((matrixLevel === 'ward' || matrixLevel === 'pu') && explorerLoading)" class="rounded-2xl bg-surface-container-lowest px-5 py-10 text-center text-sm text-outline shadow-sm">
         Loading collation…
       </p>
+
+      <!-- Level: districts (Senate, House of Reps, House of Assembly: each its own race) -->
+      <template v-else-if="matrixLevel === 'district'">
+        <div class="space-y-2 lg:hidden">
+          <article
+            v-for="row in districts"
+            :key="row.name"
+            class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm"
+          >
+            <button
+              type="button"
+              class="flex min-h-14 w-full items-start justify-between gap-3 px-4 py-3 text-left"
+              @click="openMatrixDistrict(row.name)"
+            >
+              <div class="min-w-0">
+                <p class="font-button-text font-semibold text-on-surface">{{ row.name }}</p>
+                <p class="mt-0.5 text-[11px] text-outline">
+                  {{ row.uploaded }}/{{ row.pu_total }} · {{ formatPct(row.progress_pct) }} ·
+                  {{ formatNum(row.total_votes) }} votes
+                  <template v-if="districtLeader(row)">
+                    · <span class="font-bold" :style="{ color: districtLeader(row)!.color }">{{ districtLeader(row)!.code }}</span> leads
+                  </template>
+                </p>
+              </div>
+              <span class="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-action-green/15 px-2 py-0.5 font-label-caps text-[10px] font-bold text-deep-navy">
+                LGAs
+                <span class="material-symbols-outlined text-[14px]">chevron_right</span>
+              </span>
+            </button>
+          </article>
+          <p v-if="!districts.length" class="rounded-2xl bg-surface-container-lowest px-5 py-10 text-center text-sm text-outline shadow-sm">
+            No districts are set up. Set them on the geography page.
+          </p>
+        </div>
+
+        <div class="hidden overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm lg:block">
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-outline-variant/20 font-label-caps text-[10px] text-outline">
+                  <th class="sticky left-0 bg-surface-container-lowest px-4 py-3">{{ districtKindLabel }}</th>
+                  <th class="px-3 py-3">Progress</th>
+                  <th class="px-3 py-3">Leading</th>
+                  <th
+                    v-for="party in matrixParties"
+                    :key="party.code"
+                    class="px-2 py-3 text-right"
+                    :style="{ color: party.color }"
+                  >
+                    {{ party.code }}
+                  </th>
+                  <th class="px-4 py-3 text-right text-action-green">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(row, index) in districts"
+                  :key="row.name"
+                  class="cursor-pointer border-b border-outline-variant/10 transition hover:bg-action-green/10"
+                  :class="index % 2 ? 'bg-surface-container-low/50' : 'bg-transparent'"
+                  @click="openMatrixDistrict(row.name)"
+                >
+                  <td
+                    class="sticky left-0 px-4 py-2.5 font-semibold text-electric-pink"
+                    :class="index % 2 ? 'bg-surface-container-low/50' : 'bg-surface-container-lowest'"
+                  >
+                    <span class="inline-flex items-center gap-1">
+                      {{ row.name }}
+                      <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+                    </span>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2.5 text-on-surface-variant">
+                    {{ row.uploaded }}/{{ row.pu_total }} · {{ formatPct(row.progress_pct) }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2.5">
+                    <template v-if="districtLeader(row)">
+                      <span class="font-bold" :style="{ color: districtLeader(row)!.color }">{{ districtLeader(row)!.code }}</span>
+                      <span class="text-on-surface-variant"> · {{ displayName(districtLeader(row)!) }}</span>
+                    </template>
+                    <span v-else class="text-outline">—</span>
+                  </td>
+                  <td
+                    v-for="party in matrixParties"
+                    :key="`${row.name}-${party.code}`"
+                    class="px-2 py-2.5 text-right tabular-nums text-on-surface-variant"
+                  >
+                    {{ formatNum(row.party_votes[party.code] || 0) }}
+                  </td>
+                  <td class="px-4 py-2.5 text-right font-bold tabular-nums text-primary">
+                    {{ formatNum(row.total_votes) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="!districts.length" class="px-5 py-10 text-center text-sm text-outline">
+            No districts are set up. Set them on the geography page.
+          </p>
+        </div>
+      </template>
 
       <!-- Level: LGAs -->
       <template v-else-if="matrixLevel === 'lga'">
         <div class="space-y-2 lg:hidden">
           <article
-            v-for="row in board?.lgas ?? []"
+            v-for="row in matrixLgaRows"
             :key="row.name"
             class="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm"
           >
@@ -1363,7 +1816,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr
-                  v-for="(row, index) in board?.lgas ?? []"
+                  v-for="(row, index) in matrixLgaRows"
                   :key="row.name"
                   class="cursor-pointer border-b border-outline-variant/10 transition hover:bg-action-green/10"
                   :class="index % 2 ? 'bg-surface-container-low/50' : 'bg-transparent'"
@@ -1536,7 +1989,7 @@ onMounted(() => {
             <div class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
               <div class="flex flex-wrap gap-2 overflow-x-auto pb-1">
                 <button
-                  v-for="ward in explorer?.wards ?? []"
+                  v-for="ward in matrixWards"
                   :key="ward.name"
                   type="button"
                   class="shrink-0 rounded-xl px-3 py-2 font-button-text text-xs font-semibold transition"
@@ -1615,7 +2068,7 @@ onMounted(() => {
                     {{ selectedUnit?.name || "Select a polling unit" }}
                   </p>
                   <p class="truncate text-[11px] text-outline">
-                    {{ selectedUnit?.code || "—" }} · {{ selectedWard || "—" }} · {{ selectedLga }}
+                    {{ selectedUnit?.code || "—" }} · {{ selectedWard || "—" }} · {{ selectedLga }}<template v-if="board?.contest_label"> · {{ board.contest_label }}</template><template v-if="selectedUnit?.district"> ({{ selectedUnit.district }})</template>
                   </p>
                 </div>
                 <button

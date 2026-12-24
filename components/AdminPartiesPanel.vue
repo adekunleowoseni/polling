@@ -3,10 +3,25 @@ type PartyCandidate = {
   id: string;
   name: string;
   post: string;
+  contest?: string | null;
+  contest_label?: string | null;
+  district?: string | null;
   has_photo?: boolean;
   photo_url?: string | null;
   photo_updated_at?: string | null;
+  photo_uploaded_by?: string | null;
+  photo_uploaded_by_role?: string | null;
 };
+
+type ElectionChoice = {
+  code: string;
+  label: string;
+  short: string;
+  district_kind: string | null;
+  district_kind_label: string | null;
+};
+
+type OrgParty = { org_id: string | null; org_name: string | null; party_code: string | null; can_edit: boolean };
 
 type Party = {
   code: string;
@@ -53,9 +68,126 @@ const draft = reactive<Record<string, { name: string; color: string }>>({});
 const candidateForm = reactive({
   name: "",
   post: "",
+  contest: "",
+  district: "",
 });
 
+// Elections a candidate stands in, and the districts of each kind (Senate, Reps and Assembly).
+const electionChoices = ref<ElectionChoice[]>([]);
+const districtsByKind = ref<Record<string, string[]>>({});
+const orgParty = ref<OrgParty | null>(null);
+const orgPartyDraft = ref("");
+const savingOrgParty = ref(false);
+const editingCandidate = ref<string | null>(null);
+const candidateDraft = reactive({ contest: "", district: "" });
+
 const selectedParty = computed(() => parties.value.find((p) => p.code === selectedCode.value) || null);
+
+function electionOf(code: string | null | undefined) {
+  return electionChoices.value.find((c) => c.code === code) || null;
+}
+
+function districtOptions(contest: string | null | undefined) {
+  const kind = electionOf(contest)?.district_kind;
+  return kind ? districtsByKind.value[kind] || [] : [];
+}
+
+/** A party's candidates, in ballot order; candidates with no election last. */
+const selectedCandidates = computed(() => {
+  const order = new Map(electionChoices.value.map((c, i) => [c.code, i]));
+  return [...(selectedParty.value?.candidates || [])].sort(
+    (a, b) =>
+      (order.get(a.contest || "") ?? 99) - (order.get(b.contest || "") ?? 99) ||
+      (a.district || "").localeCompare(b.district || ""),
+  );
+});
+
+async function loadElectionChoices() {
+  try {
+    const data = await $fetch<{ contests: ElectionChoice[]; districts: Record<string, string[]> }>(
+      `${apiBase}/admin/parties/elections`,
+      { headers: authHeaders() },
+    );
+    electionChoices.value = data.contests || [];
+    districtsByKind.value = data.districts || {};
+  } catch {
+    electionChoices.value = [];
+  }
+}
+
+async function loadOrgParty() {
+  try {
+    orgParty.value = await $fetch<OrgParty>(`${apiBase}/admin/parties/my-organization`, { headers: authHeaders() });
+    orgPartyDraft.value = orgParty.value?.party_code || "";
+  } catch {
+    orgParty.value = null;
+  }
+}
+
+async function saveOrgParty() {
+  savingOrgParty.value = true;
+  try {
+    orgParty.value = await $fetch<OrgParty>(`${apiBase}/admin/parties/my-organization`, {
+      method: "PUT",
+      headers: authHeaders(),
+      body: { party_code: orgPartyDraft.value || null },
+    });
+    emit(
+      "message",
+      orgParty.value?.party_code
+        ? `${orgParty.value.org_name || "Your organization"} now campaigns for ${orgParty.value.party_code}.`
+        : "Party cleared.",
+    );
+  } catch (e: unknown) {
+    const detail = (e as { data?: { detail?: string } })?.data?.detail;
+    emit("error", typeof detail === "string" ? detail : "Could not save the organization's party.");
+  } finally {
+    savingOrgParty.value = false;
+  }
+}
+
+function startCandidateEdit(c: PartyCandidate) {
+  editingCandidate.value = c.id;
+  candidateDraft.contest = c.contest || "";
+  candidateDraft.district = c.district || "";
+}
+
+async function saveCandidateElection(candidateId: string) {
+  if (!selectedCode.value) return;
+  busy.value = true;
+  try {
+    await $fetch(
+      `${apiBase}/admin/parties/${encodeURIComponent(selectedCode.value)}/candidates/${encodeURIComponent(candidateId)}`,
+      {
+        method: "PATCH",
+        headers: authHeaders(),
+        body: { contest: candidateDraft.contest || null, district: candidateDraft.district || null },
+      },
+    );
+    editingCandidate.value = null;
+    emit("message", "Candidate's election updated.");
+    await load();
+  } catch (e: unknown) {
+    const detail = (e as { data?: { detail?: string } })?.data?.detail;
+    emit("error", typeof detail === "string" ? detail : "Could not update the candidate's election.");
+  } finally {
+    busy.value = false;
+  }
+}
+
+watch(
+  () => candidateForm.contest,
+  () => {
+    if (!districtOptions(candidateForm.contest).includes(candidateForm.district)) candidateForm.district = "";
+  },
+);
+
+watch(
+  () => candidateDraft.contest,
+  () => {
+    if (!districtOptions(candidateDraft.contest).includes(candidateDraft.district)) candidateDraft.district = "";
+  },
+);
 
 const postSuggestions = computed(() => {
   if (electivePosts.value.length) return electivePosts.value.map((p) => p.label);
@@ -293,6 +425,11 @@ async function addCandidate() {
     emit("error", "Enter a candidate name.");
     return;
   }
+  const election = electionOf(candidateForm.contest);
+  if (election?.district_kind && !candidateForm.district) {
+    emit("error", `Choose the ${(election.district_kind_label || "district").toLowerCase()} this candidate stands in.`);
+    return;
+  }
   busy.value = true;
   try {
     await $fetch(`${apiBase}/admin/parties/${encodeURIComponent(selectedCode.value)}/candidates`, {
@@ -300,11 +437,15 @@ async function addCandidate() {
       headers: authHeaders(),
       body: {
         name,
-        post: candidateForm.post.trim() || "Candidate",
+        // With an election, the post is the election's name; otherwise what was typed.
+        post: election ? election.label : candidateForm.post.trim() || "Candidate",
+        contest: candidateForm.contest || null,
+        district: candidateForm.district || null,
       },
     });
     candidateForm.name = "";
     candidateForm.post = defaultPost.value;
+    candidateForm.district = "";
     emit("message", "Candidate added.");
     await load();
   } catch (e: unknown) {
@@ -362,6 +503,7 @@ function openParty(party: Party) {
   selectedCode.value = party.code;
   candidateForm.name = "";
   candidateForm.post = defaultPost.value;
+  editingCandidate.value = null;
 }
 
 watch(
@@ -372,7 +514,8 @@ watch(
 );
 
 onMounted(async () => {
-  await Promise.all([load(), loadElectivePosts()]);
+  await Promise.all([load(), loadElectivePosts(), loadElectionChoices(), loadOrgParty()]);
+  if (!candidateForm.contest && electionChoices.value.length) candidateForm.contest = electionChoices.value[0].code;
 });
 </script>
 
@@ -392,7 +535,7 @@ onMounted(async () => {
             Party &amp; Candidate Registry
           </h1>
           <p class="mt-1 max-w-2xl text-sm text-on-surface-variant">
-            Upload a party image, then open a party to add candidates with their post and photo.
+            Upload a party image, then open a party to add each candidate with the election (and district) they stand in, and their photo.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -433,6 +576,42 @@ onMounted(async () => {
         <p class="mt-2 text-3xl font-extrabold">
           {{ parties.filter((p) => p.has_party_photo).length }}
         </p>
+      </div>
+    </section>
+
+    <section v-if="orgParty?.org_id" class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div class="max-w-2xl">
+          <h2 class="font-headline-md text-lg font-bold text-primary">
+            {{ orgParty.org_name || "Your organization" }}'s party
+          </h2>
+          <p class="mt-1 text-sm text-on-surface-variant">
+            LGA and Ward Coordinators can send photos of this party's Senate, House of Representatives and House of
+            Assembly candidates who stand in their own LGA or ward. Presidential and Governorship photos stay with HQ.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="orgPartyDraft"
+            class="h-11 min-w-[14rem] rounded-xl bg-off-white px-3 text-sm outline-none"
+            :disabled="!orgParty.can_edit || savingOrgParty"
+            aria-label="Organization's party"
+          >
+            <option value="">Not set</option>
+            <option v-for="p in parties.filter((x) => x.code !== 'WRITE-IN')" :key="p.code" :value="p.code">
+              {{ p.code }} · {{ p.name }}
+            </option>
+          </select>
+          <button
+            v-if="orgParty.can_edit"
+            type="button"
+            class="h-11 rounded-xl bg-deep-navy px-4 text-sm font-semibold text-pure-white disabled:opacity-50"
+            :disabled="savingOrgParty || orgPartyDraft === (orgParty.party_code || '')"
+            @click="saveOrgParty"
+          >
+            {{ savingOrgParty ? "Saving…" : "Save" }}
+          </button>
+        </div>
       </div>
     </section>
 
@@ -575,7 +754,7 @@ onMounted(async () => {
             </div>
             <div class="min-w-0">
               <p class="font-headline-md text-lg font-bold text-primary">{{ selectedParty.name }}</p>
-              <p class="text-xs text-on-surface-variant">{{ selectedParty.code }} · add candidates with post &amp; photo</p>
+              <p class="text-xs text-on-surface-variant">{{ selectedParty.code }} · one candidate per election and district</p>
             </div>
           </div>
 
@@ -589,6 +768,25 @@ onMounted(async () => {
               />
             </label>
             <label class="text-sm">
+              <span class="font-label-caps text-[11px] uppercase text-outline">Election</span>
+              <select v-model="candidateForm.contest" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 outline-none">
+                <option v-for="c in electionChoices" :key="c.code" :value="c.code">{{ c.label }}</option>
+                <option value="">Other office (not on the results board)</option>
+              </select>
+            </label>
+            <label v-if="electionOf(candidateForm.contest)?.district_kind" class="text-sm">
+              <span class="font-label-caps text-[11px] uppercase text-outline">
+                {{ electionOf(candidateForm.contest)?.district_kind_label }}
+              </span>
+              <select v-model="candidateForm.district" class="mt-1 w-full rounded-xl bg-off-white px-3 py-2.5 outline-none">
+                <option value="" disabled>Choose…</option>
+                <option v-for="d in districtOptions(candidateForm.contest)" :key="d" :value="d">{{ d }}</option>
+              </select>
+              <span v-if="!districtOptions(candidateForm.contest).length" class="mt-1 block text-xs text-error">
+                No districts yet. Set them on the geography page.
+              </span>
+            </label>
+            <label v-if="!candidateForm.contest" class="text-sm">
               <span class="font-label-caps text-[11px] uppercase text-outline">Post / office</span>
               <input
                 v-model="candidateForm.post"
@@ -611,7 +809,7 @@ onMounted(async () => {
 
           <ul class="mt-5 divide-y divide-outline-variant/20">
             <li
-              v-for="c in selectedParty.candidates || []"
+              v-for="c in selectedCandidates"
               :key="c.id"
               class="flex items-start gap-3 py-3"
             >
@@ -628,8 +826,55 @@ onMounted(async () => {
               </div>
               <div class="min-w-0 flex-1">
                 <p class="font-medium text-on-surface">{{ c.name }}</p>
-                <p class="text-xs text-on-surface-variant">{{ c.post || "Candidate" }}</p>
+                <p class="text-xs text-on-surface-variant">
+                  <template v-if="c.contest_label">
+                    {{ c.contest_label }}<template v-if="c.district"> · {{ c.district }}</template>
+                  </template>
+                  <template v-else>{{ c.post || "Candidate" }} · not on the results board</template>
+                </p>
+                <p
+                  v-if="c.contest && electionOf(c.contest)?.district_kind && !c.district"
+                  class="text-xs text-error"
+                >
+                  Choose a district, or this candidate won't show on the board.
+                </p>
+                <p v-if="c.has_photo && c.photo_uploaded_by" class="text-[11px] text-outline">
+                  Photo by {{ c.photo_uploaded_by }}<template v-if="c.photo_uploaded_by_role"> ({{ c.photo_uploaded_by_role }})</template>
+                </p>
+                <div v-if="editingCandidate === c.id" class="mt-2 grid gap-2">
+                  <select v-model="candidateDraft.contest" class="w-full rounded-lg bg-off-white px-2 py-1.5 text-sm outline-none">
+                    <option v-for="e in electionChoices" :key="e.code" :value="e.code">{{ e.label }}</option>
+                    <option value="">Other office (not on the results board)</option>
+                  </select>
+                  <select
+                    v-if="electionOf(candidateDraft.contest)?.district_kind"
+                    v-model="candidateDraft.district"
+                    class="w-full rounded-lg bg-off-white px-2 py-1.5 text-sm outline-none"
+                  >
+                    <option value="" disabled>{{ electionOf(candidateDraft.contest)?.district_kind_label }}…</option>
+                    <option v-for="d in districtOptions(candidateDraft.contest)" :key="d" :value="d">{{ d }}</option>
+                  </select>
+                  <div class="flex gap-2">
+                    <button
+                      type="button"
+                      class="text-[11px] font-semibold text-electric-pink disabled:opacity-50"
+                      :disabled="busy"
+                      @click="saveCandidateElection(c.id)"
+                    >
+                      Save
+                    </button>
+                    <button type="button" class="text-[11px] text-outline" @click="editingCandidate = null">Cancel</button>
+                  </div>
+                </div>
                 <div class="mt-1 flex flex-wrap gap-2">
+                  <button
+                    v-if="editingCandidate !== c.id"
+                    type="button"
+                    class="text-[11px] font-semibold text-on-surface"
+                    @click="startCandidateEdit(c)"
+                  >
+                    Change election
+                  </button>
                   <button
                     type="button"
                     class="text-[11px] font-semibold text-electric-pink disabled:opacity-50"
@@ -658,7 +903,7 @@ onMounted(async () => {
                 </div>
               </div>
             </li>
-            <li v-if="!(selectedParty.candidates || []).length" class="py-8 text-center text-sm text-outline">
+            <li v-if="!selectedCandidates.length" class="py-8 text-center text-sm text-outline">
               No candidates yet. Add one above.
             </li>
           </ul>

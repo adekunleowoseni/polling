@@ -34,6 +34,51 @@
       </header>
 
       <section>
+        <h2 class="font-semibold">Evidence Act 2011, s.84(2): the four conditions</h2>
+        <p class="mt-1 text-xs text-ui-muted">
+          What the platform records for each condition the court must find before admitting this computer-generated
+          record. "Not met" or "unknown" points counsel to what needs explaining, not necessarily a fault in the record.
+        </p>
+        <div class="mt-3 space-y-3">
+          <div v-for="c in cert.section84" :key="c.condition" class="rounded-lg border border-ui-border/50 p-3">
+            <div class="flex items-start justify-between gap-3">
+              <p class="text-xs font-semibold">({{ c.condition }}) {{ c.title }}</p>
+              <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" :class="metClass(c.met)">
+                {{ c.met === true ? "Met" : c.met === false ? "Not met" : "Unknown" }}
+              </span>
+            </div>
+            <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
+              <li v-for="(fact, i) in c.facts" :key="i" class="break-words">{{ fact }}</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="cert.versions.length > 1">
+        <h2 class="font-semibold">Versions of this EC8A (originals are never changed or removed)</h2>
+        <table class="mt-2 w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-ui-border/40 text-ui-muted">
+              <th class="py-1 pr-3">Version</th>
+              <th class="py-1 pr-3">Received</th>
+              <th class="py-1 pr-3">Votes</th>
+              <th class="py-1 pr-3">Reason for correction</th>
+              <th class="py-1">SHA-256</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="v in cert.versions" :key="v.id" class="border-b border-ui-border/20 align-top">
+              <td class="py-1 pr-3">v{{ v.version }}</td>
+              <td class="py-1 pr-3">{{ formatWhen(v.received_at) }}</td>
+              <td class="py-1 pr-3">{{ v.votes.toLocaleString() }}</td>
+              <td class="py-1 pr-3">{{ v.correction_reason || (v.version === 1 ? "original" : "—") }}</td>
+              <td class="break-all py-1 font-mono">{{ v.sha256 }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
         <h2 class="font-semibold">1. The electronic device and record</h2>
         <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           <dt class="text-ui-muted">Polling unit</dt>
@@ -56,8 +101,17 @@
             </span>
             <span v-else>not recorded</span>
           </dd>
-          <dt class="text-ui-muted">SHA-256 of the photographed record</dt>
+          <dt class="text-ui-muted">SHA-256 sealed on the device at capture</dt>
+          <dd class="break-all font-mono">{{ cert.result_sheet.capture_sha256 || "not recorded (older app version)" }}</dd>
+          <dt class="text-ui-muted">SHA-256 computed by the server on receipt</dt>
           <dd class="break-all font-mono">{{ cert.result_sheet.sha256 }}</dd>
+          <dt class="text-ui-muted">Captured with</dt>
+          <dd>{{ captureSourceLabel(cert.result_sheet.capture_source) }}</dd>
+          <dt class="text-ui-muted">Device check at capture</dt>
+          <dd>
+            {{ cert.result_sheet.device_check_ok === true ? "passed" : cert.result_sheet.device_check_ok === false ? "issues found" : "not recorded" }}
+            <span v-if="cert.result_sheet.device_check_issues.length">: {{ cert.result_sheet.device_check_issues.join("; ") }}</span>
+          </dd>
           <dt class="text-ui-muted">IPFS CID</dt>
           <dd class="break-all font-mono">{{ cert.result_sheet.ipfs_cid || "pending" }}</dd>
           <dt class="text-ui-muted">Public-chain commitment</dt>
@@ -182,6 +236,15 @@ type ResultSheetOut = {
   captured_lng: number | null;
   captured_accuracy_m: number | null;
   sha256: string;
+  id: string;
+  version: number;
+  votes: number;
+  correction_reason: string | null;
+  capture_sha256: string | null;
+  capture_source: string | null;
+  capture_seal_verified: boolean | null;
+  device_check_ok: boolean | null;
+  device_check_issues: string[];
   ipfs_cid: string | null;
   commitment_sha256: string | null;
   tx_hash: string | null;
@@ -212,7 +275,26 @@ type Certificate = {
   agent_name: string | null;
   agent_email: string | null;
   generated_at: string;
+  versions: ResultSheetOut[];
+  section84: { condition: string; title: string; met: boolean | null; facts: string[] }[];
 };
+
+function metClass(met: boolean | null) {
+  if (met === true) return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400";
+  if (met === false) return "bg-red-500/15 text-red-600";
+  return "bg-ui-muted/20 text-ui-muted";
+}
+
+function captureSourceLabel(source: string | null) {
+  return (
+    {
+      app_camera: "Mobile app camera (gallery not allowed)",
+      app_live_feed: "Mobile app live feed",
+      web_camera: "Web app live camera (file uploads not allowed)",
+      web_live_feed: "Web relay live feed",
+    }[source ?? ""] ?? "not recorded (older app version)"
+  );
+}
 
 const route = useRoute();
 const config = useRuntimeConfig();

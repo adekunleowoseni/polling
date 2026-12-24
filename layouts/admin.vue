@@ -240,6 +240,9 @@ const electionDayLinks = computed(() => [
   { to: "/admin/map", label: "Turf map", icon: "map" },
   { to: "/admin/situation/alerts", label: "Desk alerts", icon: "notification_important" },
   { to: "/admin/inspections", label: "Material inspections", icon: "inventory" },
+  { to: "/admin/evidence-compliance", label: "Evidence Act s.84(2)", icon: "gavel" },
+  // Super admins: full forensic / legal evidence package per election.
+  ...(isSuperAdmin.value ? [{ to: "/admin/evidence-exports", label: "Evidence packages", icon: "folder_zip" }] : []),
   { to: "/admin/situation/election-days", label: "Election days", icon: "event" },
   { to: "/admin/situation/rules", label: "Rule set", icon: "rule" },
 ]);

@@ -117,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+import { appendSealedBlob, sealBlob } from "~/composables/useEvidenceCapture";
 import {
   Room,
   RoomEvent,
@@ -445,8 +446,10 @@ async function snapPicture() {
       return;
     }
 
+    // A frame from the web relay's own live feed, sealed with SHA-256 at capture (Evidence Act s.84(2)).
+    const sealed = await sealBlob(blob, "web_live_feed");
     const formData = new FormData();
-    formData.append("photo", blob, "snap.jpg");
+    await appendSealedBlob(formData, sealed);
     await $fetch(`${apiBase}/polling-units/${code.value}/snaps`, {
       method: "POST",
       body: formData,

@@ -753,6 +753,14 @@
                 class="ui-input mt-1"
               />
             </label>
+            <label v-if="existingResult" class="block sm:col-span-2">
+              <span class="text-xs text-ui-muted">
+                Already recorded: {{ existingResult.votes.toLocaleString() }}<template v-if="(existingResult.version ?? 1) > 1">
+                  (correction #{{ existingResult.version }}, first entered {{ existingResult.original_votes ?? "?" }})</template>.
+                A new figure is a correction and needs a reason; the original stays on record.
+              </span>
+              <input v-model.trim="resultCorrectionReason" type="text" maxlength="500" placeholder="Reason for correction" class="ui-input mt-1" />
+            </label>
           </div>
           <button
             type="submit"
@@ -809,6 +817,27 @@
 
       <div class="ui-card overflow-hidden">
         <div class="border-b border-ui-border/40 px-5 py-4">
+          <h2 class="font-semibold text-ui-text">Device test</h2>
+          <p class="mt-1 text-xs text-ui-muted">
+            Practise a capture before polling day. The test photo is fingerprinted, sent and checked with your device;
+            the dated result is kept as proof the system was in regular use and working. The test photo is not saved.
+          </p>
+        </div>
+        <div class="space-y-3 p-5">
+          <EvidenceCamera ref="drillCamera" @captured="runDrill" />
+          <p v-if="drillRunning" class="text-sm text-ui-muted">Checking…</p>
+          <div v-if="lastDrill" class="rounded-lg border p-3 text-sm" :class="lastDrill.passed ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400' : 'border-red-500/40 text-red-600'">
+            <p class="font-semibold">{{ lastDrill.passed ? "Passed" : "Needs attention" }} · {{ new Date(lastDrill.created_at).toLocaleString() }}</p>
+            <p class="text-xs">Fingerprint check: {{ lastDrill.seal_verified ? "matched on the server" : lastDrill.seal_error || "failed" }}</p>
+            <p v-for="issue in lastDrill.device_check_issues" :key="issue" class="text-xs">• {{ issue }}</p>
+          </div>
+          <p v-if="drillError" class="text-sm text-red-500">{{ drillError }}</p>
+          <p class="text-xs text-ui-muted">Tests run so far: {{ drillCount }}</p>
+        </div>
+      </div>
+
+      <div class="ui-card overflow-hidden">
+        <div class="border-b border-ui-border/40 px-5 py-4">
           <h2 class="font-semibold text-ui-text">Submit EC8A result sheet (recommended)</h2>
           <p class="mt-1 text-xs text-ui-muted">
             Photograph the result sheet the moment it's announced at your unit. This creates a
@@ -844,17 +873,16 @@
                 </button>
               </div>
             </fieldset>
-            <label class="block sm:col-span-2">
+            <div class="block sm:col-span-2">
               <span class="text-xs text-ui-muted">Photo of the result sheet (EC8A)</span>
-              <input
-                ref="resultSheetFileInput"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                required
-                class="mt-1 block w-full text-sm text-ui-muted"
-                @change="onSelectResultSheetPhoto"
-              />
+              <EvidenceCamera ref="resultSheetCamera" class="mt-1" @captured="resultSheetPhoto = $event" />
+            </div>
+            <label v-if="existingSheet" class="block sm:col-span-2">
+              <span class="text-xs text-ui-muted">
+                This EC8A is already recorded (v{{ existingSheet.version }}). A new upload is a correction and needs a
+                reason; the original stays on record.
+              </span>
+              <input v-model.trim="resultSheetCorrectionReason" type="text" maxlength="500" placeholder="Reason for correction" class="ui-input mt-1" />
             </label>
             <label class="block">
               <span class="text-xs text-ui-muted">Votes (your candidate)</span>
@@ -1081,6 +1109,7 @@
 </template>
 
 <script setup lang="ts">
+import { appendSealedBlob, type SealedBlob } from "~/composables/useEvidenceCapture";
 import type { PollingUnit } from "~/composables/useVideoFeeds";
 
 type AgentPollingUnit = PollingUnit & { ingest_token: string };
@@ -1202,6 +1231,10 @@ type AgentVoteResult = {
   votes: number;
   people_count: number;
   updated_at: string;
+  contest?: string | null;
+  version?: number;
+  original_votes?: number | null;
+  correction_reason?: string | null;
 };
 
 const resultForm = reactive({
@@ -1210,10 +1243,16 @@ const resultForm = reactive({
   votes: 0,
 });
 const myResults = ref<AgentVoteResult[]>([]);
+// Evidence Act s.84(2)(b): a result is accepted once; a change is a correction and needs a reason.
+const resultCorrectionReason = ref("");
+const existingResult = computed(() =>
+  myResults.value.find((r) => r.code === resultForm.code && (r.contest ?? "") === (resultForm.contest || "")) ?? null,
+);
 
 type AgentResultSheet = {
   id: string;
   code: string;
+  contest?: string | null;
   polling_unit_name: string;
   ward: string;
   lga: string;
@@ -1255,8 +1294,55 @@ async function loadResultContests() {
     resultContests.value = [];
   }
 }
-const resultSheetPhoto = ref<File | null>(null);
-const resultSheetFileInput = ref<HTMLInputElement | null>(null);
+// Taken with the web app's live camera and sealed (SHA-256) at capture; no file picker.
+const resultSheetPhoto = ref<SealedBlob | null>(null);
+const resultSheetCamera = ref<{ reset: () => void } | null>(null);
+const resultSheetCorrectionReason = ref("");
+
+// Pre-election test drills (Evidence Act s.84(2)(a) regular use, (c) operating properly).
+type CaptureDrill = {
+  id: string;
+  created_at: string;
+  passed: boolean;
+  seal_verified: boolean;
+  seal_error: string | null;
+  device_check_issues: string[];
+};
+const drillCamera = ref<{ reset: () => void } | null>(null);
+const drillRunning = ref(false);
+const drillError = ref("");
+const lastDrill = ref<CaptureDrill | null>(null);
+const drillCount = ref(0);
+async function loadDrills() {
+  try {
+    const rows = await $fetch<CaptureDrill[]>(`${apiBase}/agents/me/evidence/drills`, { headers: authHeaders() });
+    drillCount.value = rows.length;
+    lastDrill.value ??= rows[0] ?? null;
+  } catch {
+    // keep what we have
+  }
+}
+async function runDrill(capture: SealedBlob | null) {
+  if (!capture) return;
+  drillError.value = "";
+  drillRunning.value = true;
+  try {
+    const form = new FormData();
+    form.append("platform", "web");
+    await appendSealedBlob(form, capture);
+    lastDrill.value = await $fetch<CaptureDrill>(`${apiBase}/agents/me/evidence/drills`, { method: "POST", headers: authHeaders(), body: form });
+    drillCount.value += 1;
+  } catch (err: unknown) {
+    const detail = (err as { data?: { detail?: string } })?.data?.detail;
+    drillError.value = typeof detail === "string" ? detail : "Test could not be sent.";
+  } finally {
+    drillRunning.value = false;
+    drillCamera.value?.reset();
+  }
+}
+const existingSheet = computed(() =>
+  myResultSheets.value.find((s) => s.code === resultSheetForm.code && (s.contest ?? "") === (resultSheetForm.contest || "")) ?? null,
+);
 const savingResultSheet = ref(false);
 const resultSheetMessage = ref("");
 const resultSheetError = ref("");
@@ -1455,6 +1541,7 @@ onMounted(async () => {
     loadAirtimeAmounts(),
     loadMyResults(),
     loadMyResultSheets(),
+    loadDrills(),
     loadAccreditation(),
     loadMyWitnessStatements(),
   ]);
@@ -1493,14 +1580,28 @@ async function saveResult() {
     resultError.value = "Choose which election these votes are for.";
     return;
   }
+  const correcting = existingResult.value !== null && existingResult.value.votes !== resultForm.votes;
+  if (correcting && resultCorrectionReason.value.length < 5) {
+    resultError.value = "A result is already recorded for this unit. Say why you are correcting it; the original stays on record.";
+    return;
+  }
   savingResult.value = true;
   try {
     const res = await $fetch<AgentVoteResult>(`${apiBase}/agents/me/results`, {
       method: "PUT",
       headers: authHeaders(),
-      body: { code: resultForm.code, votes: resultForm.votes, contest: resultForm.contest || undefined },
+      body: {
+        code: resultForm.code,
+        votes: resultForm.votes,
+        contest: resultForm.contest || undefined,
+        correction_reason: correcting ? resultCorrectionReason.value : undefined,
+      },
     });
-    resultMessage.value = `Saved ${res.votes.toLocaleString()} vote(s) for ${res.polling_unit_name}.`;
+    resultMessage.value =
+      (res.version ?? 1) > 1
+        ? `Correction #${res.version} saved: ${res.votes.toLocaleString()} vote(s) for ${res.polling_unit_name}. The original figure is kept.`
+        : `Saved ${res.votes.toLocaleString()} vote(s) for ${res.polling_unit_name}.`;
+    resultCorrectionReason.value = "";
     await loadMyResults();
   } catch (err: unknown) {
     const detail = (err as { data?: { detail?: string } })?.data?.detail;
@@ -1508,11 +1609,6 @@ async function saveResult() {
   } finally {
     savingResult.value = false;
   }
-}
-
-function onSelectResultSheetPhoto(event: Event) {
-  const input = event.target as HTMLInputElement;
-  resultSheetPhoto.value = input.files?.[0] ?? null;
 }
 
 function getPositionBestEffort(): Promise<GeolocationPosition | null> {
@@ -1551,7 +1647,11 @@ async function saveResultSheet() {
     return;
   }
   if (!resultSheetPhoto.value) {
-    resultSheetError.value = "Attach a photo of the result sheet.";
+    resultSheetError.value = "Take a photo of the result sheet with the camera.";
+    return;
+  }
+  if (existingSheet.value && resultSheetCorrectionReason.value.length < 5) {
+    resultSheetError.value = "This EC8A is already recorded. Say why you are sending a correction; the original stays on record.";
     return;
   }
   savingResultSheet.value = true;
@@ -1572,10 +1672,11 @@ async function saveResultSheet() {
       formData.append("lng", String(position.coords.longitude));
       formData.append("accuracy_m", String(position.coords.accuracy));
     }
-    formData.append("device_captured_at", new Date().toISOString());
+    if (existingSheet.value) formData.append("correction_reason", resultSheetCorrectionReason.value);
     formData.append("device_id", useDeviceId());
     formData.append("app_version", APP_VERSION);
-    formData.append("photo", resultSheetPhoto.value, resultSheetPhoto.value.name || "result-sheet.jpg");
+    // The photo, its capture seal (SHA-256 at capture) and a device check.
+    await appendSealedBlob(formData, resultSheetPhoto.value);
 
     const res = await $fetch<AgentResultSheet>(`${apiBase}/agents/me/result-sheets`, {
       method: "POST",
@@ -1590,7 +1691,8 @@ async function saveResultSheet() {
     resultSheetForm.accredited_voters = null;
     resultSheetForm.registered_voters = null;
     resultSheetPhoto.value = null;
-    if (resultSheetFileInput.value) resultSheetFileInput.value.value = "";
+    resultSheetCorrectionReason.value = "";
+    resultSheetCamera.value?.reset();
     await loadMyResultSheets();
   } catch (err: unknown) {
     const detail = (err as { data?: { detail?: string } })?.data?.detail;
