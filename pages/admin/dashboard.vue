@@ -564,7 +564,10 @@
         <div class="border-b border-outline-variant/30 px-5 py-4">
           <h2 class="font-semibold text-primary">Bulk import agents</h2>
           <p class="text-xs text-outline">
-            Upload CSV/Excel with columns: Name, Email, LGA, Ward, Rank, Password (optional), Polling unit (optional).
+            Upload CSV/Excel with columns: Deployment Delimitation (the polling unit code, e.g. 27-01-01-001), Polling Unit,
+            Agent Name, Gender, Phone Number, Verification Status (Verified, Pending, Rejected or Not verified). Each agent
+            signs in with their phone number and their first name as password. The older layout (Name, Email, LGA, Ward,
+            Rank) still works.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-3 p-5">
@@ -2139,18 +2142,30 @@ function onAgentImportSelected(event: Event) {
 }
 
 function downloadAgentImportSample() {
+  // Polling unit agent deployment: the delimitation (INEC polling unit code) gives the LGA and
+  // ward. Agents sign in with their phone number; their first name is the password.
   const lines = [
-    "Name,Email,LGA,Ward,Rank,Password,Polling unit",
-    "Ada Supervisor,ada.lga@example.com,Abeokuta South,,lga_supervisor,ChangeMe123!,",
-    "Bola Ward,bola.ward@example.com,Abeokuta South,Ake I,ward_supervisor,ChangeMe123!,",
-    "Chidi PU,chidi.pu@example.com,Abeokuta South,Ake I,polling_unit_agent,ChangeMe123!,27-01-01-001",
-    "Dami Field,dami.field@example.com,Abeokuta South,Ake I,field_agent,ChangeMe123!,",
+    "Deployment Delimitation,Polling Unit,Agent Name,Gender,Phone Number,Verification Status",
+    "27-01-01-001,O.U.S PRY. SCHOOL IKEREKU I,Adaeze Okafor,Female,08031234567,Verified",
+    "27-01-01-002,O.U.S PRY. SCHOOL IKEREKU II,Babatunde Adeyemi,Male,08051234567,Pending",
+    "27-01-01-003,NEAR HOLY TRINITY CHURCH I,Chinedu Eze,Male,07061234567,Not verified",
   ];
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  // Excel would read the codes and phone numbers as numbers (dropping the leading 0): write them as text.
+  const csv = lines
+    .map((line, i) =>
+      i === 0
+        ? line
+        : line
+            .split(",")
+            .map((cell, col) => (col === 0 || col === 4 ? `="${cell}"` : `"${cell}"`))
+            .join(","),
+    )
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "field-agents-sample.csv";
+  link.download = "polling-unit-agents-sample.csv";
   link.click();
   URL.revokeObjectURL(url);
 }

@@ -24,8 +24,8 @@
           </div>
 
           <div>
-            <label :class="labelClass" for="agent-email">Email</label>
-            <input id="agent-email" v-model="email" type="email" required autocomplete="username" :class="fieldClass" />
+            <label :class="labelClass" for="agent-email">{{ isLogin ? "Email or phone number" : "Email" }}</label>
+            <input id="agent-email" v-model="email" :type="isLogin ? 'text' : 'email'" required autocomplete="username" :class="fieldClass" />
           </div>
 
           <div v-if="!isLogin" class="grid gap-4 sm:grid-cols-2">
