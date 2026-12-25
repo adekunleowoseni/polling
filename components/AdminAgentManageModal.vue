@@ -97,6 +97,7 @@
                 </p>
               </div>
 
+              <template v-if="agent?.rank !== 'senatorial_collation_officer'">
               <fieldset>
                 <legend class="mb-2 font-label-caps text-[11px] font-semibold uppercase tracking-wider text-outline">Rank</legend>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -163,6 +164,11 @@
                   {{ busy === "turf" ? "Saving…" : "Save rank & turf" }}
                 </button>
               </div>
+              </template>
+              <p v-else class="rounded-xl bg-surface-container-low px-4 py-3 text-sm text-on-surface">
+                Senatorial Collation Officer for <strong>{{ agent?.senatorial_district || "no district" }}</strong>. They oversee
+                every LGA in that district. To change the district, create a new Senatorial Collation Officer.
+              </p>
             </section>
 
             <!-- Claims -->
@@ -389,6 +395,7 @@ export type AdminAgentDetail = {
   rank_label?: string;
   lga: string | null;
   ward: string | null;
+  senatorial_district?: string | null;
   state?: string | null;
   polling_unit_code?: string | null;
   created_at: string;

@@ -1,10 +1,11 @@
-/** Field team hierarchy: LGA Coordinator → Ward Coordinator → Field agent → assigned voters. */
+/** Field team hierarchy: Senatorial Collation Officer → LGA Coordinator → Ward Coordinator → Field agent → assigned voters. */
 
 export type FieldTeamCounts = {
   voters: number;
   contacts: number;
   ward_coordinators: number;
   field_agents: number;
+  lga_coordinators?: number;
 };
 
 export type FieldTeamNode = {
@@ -15,6 +16,7 @@ export type FieldTeamNode = {
   rank_label: string;
   lga: string | null;
   ward: string | null;
+  senatorial_district?: string | null;
   phone: string | null;
   email: string | null;
   polling_unit_code: string | null;

@@ -30,7 +30,7 @@ function key(node: FieldTeamNode, index: number) {
 }
 
 function selfMatches(node: FieldTeamNode, needle: string): boolean {
-  const hay = [node.name, node.lga, node.ward, node.phone, node.rank_label].filter(Boolean).join(" ").toLowerCase();
+  const hay = [node.name, node.senatorial_district, node.lga, node.ward, node.phone, node.rank_label].filter(Boolean).join(" ").toLowerCase();
   return hay.includes(needle);
 }
 
@@ -67,6 +67,7 @@ function toggle(node: FieldTeamNode, index: number) {
 }
 
 function rankIcon(rank: string) {
+  if (rank === "senatorial_collation_officer") return "account_tree";
   if (rank === "lga_supervisor") return "account_balance";
   if (rank === "ward_supervisor") return "holiday_village";
   if (rank === "supervisor") return "supervisor_account";
@@ -75,6 +76,7 @@ function rankIcon(rank: string) {
 }
 
 function rankTone(rank: string) {
+  if (rank === "senatorial_collation_officer") return "bg-electric-pink text-pure-white";
   if (rank === "lga_supervisor") return "bg-deep-navy text-pure-white";
   if (rank === "ward_supervisor" || rank === "supervisor") return "bg-secondary/15 text-secondary";
   if (rank.startsWith("unassigned")) return "bg-error-container text-error";
@@ -111,7 +113,7 @@ function rankTone(rank: string) {
           </NuxtLink>
           <span v-else class="block truncate font-button-text text-sm font-bold text-error">{{ node.name }}</span>
           <span class="block truncate text-[11px] text-outline">
-            {{ node.rank_label }}<template v-if="node.lga"> · {{ node.lga }}</template><template v-if="node.ward"> · {{ node.ward }}</template>
+            {{ node.rank_label }}<template v-if="node.senatorial_district"> · {{ node.senatorial_district }}</template><template v-if="node.lga"> · {{ node.lga }}</template><template v-if="node.ward"> · {{ node.ward }}</template>
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 font-label-caps text-[11px]">

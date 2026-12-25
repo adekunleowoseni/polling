@@ -113,6 +113,7 @@ function roleDisplay(role: string) {
   if (role === "org_owner") return "Owner";
   if (role === "director_general") return "Director-General";
   if (role === "campaign_manager") return "Campaign Manager";
+  if (role === "senatorial_collation_officer") return "Senatorial Collation Officer";
   if (role === "lga_supervisor") return "LGA Coordinator";
   if (role === "ward_supervisor") return "Ward Coordinator";
   if (role === "supervisor") return "Supervisor";

@@ -501,7 +501,8 @@
               <p class="font-label-caps text-label-caps uppercase tracking-wider text-action-green">Agent onboarding</p>
               <h2 class="mt-1 text-xl font-bold">Onboard an agent</h2>
               <p class="mt-1 max-w-2xl text-sm text-on-navy">
-                Create accounts with ranks: LGA Coordinator, Ward Coordinator, Supervisor or Polling unit agent.
+                Create accounts with ranks: Senatorial Collation Officer, LGA Coordinator, Ward Coordinator, Supervisor or
+                Polling unit agent.
               </p>
             </div>
             <span class="material-symbols-outlined text-3xl text-electric-pink">person_add</span>
@@ -522,21 +523,29 @@
           </label>
           <label class="flex flex-col gap-1.5 text-sm font-medium text-primary">
             Rank
-            <select v-model="onboardingForm.rank" required class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30">
+            <select v-model="onboardingForm.rank" required class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30" @change="onOnboardingRankChange">
+              <option value="senatorial_collation_officer">Senatorial Collation Officer</option>
               <option value="lga_supervisor">LGA Coordinator</option>
               <option value="ward_supervisor">Ward Coordinator</option>
               <option value="supervisor">Supervisor</option>
               <option value="polling_unit_agent">Polling unit agent</option>
             </select>
           </label>
-          <label class="flex flex-col gap-1.5 text-sm font-medium text-primary">
+          <label v-if="onboardingForm.rank === 'senatorial_collation_officer'" class="flex flex-col gap-1.5 text-sm font-medium text-primary">
+            Senatorial district
+            <select v-model="onboardingForm.senatorial_district" required class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30">
+              <option value="" disabled>{{ senatorialDistricts.length ? "Select district" : "No districts set up (geography page)" }}</option>
+              <option v-for="d in senatorialDistricts" :key="d" :value="d">{{ d }}</option>
+            </select>
+          </label>
+          <label v-else class="flex flex-col gap-1.5 text-sm font-medium text-primary">
             LGA
             <select v-model="onboardingForm.lga" required class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30" @change="onOnboardingLgaChange">
               <option value="" disabled>Select LGA</option>
               <option v-for="lga in lgas" :key="lga" :value="lga">{{ lga }}</option>
             </select>
           </label>
-          <label v-if="onboardingForm.rank !== 'lga_supervisor'" class="flex flex-col gap-1.5 text-sm font-medium text-primary">
+          <label v-if="onboardingForm.rank !== 'lga_supervisor' && onboardingForm.rank !== 'senatorial_collation_officer'" class="flex flex-col gap-1.5 text-sm font-medium text-primary">
             Ward
             <select v-model="onboardingForm.ward" required :disabled="!onboardingForm.lga || loadingOnboardingWards" class="rounded-lg bg-off-white px-3 py-2.5 text-on-surface focus:outline-none focus:ring-2 focus:ring-electric-pink/30 disabled:cursor-not-allowed disabled:opacity-60">
               <option value="" disabled>{{ loadingOnboardingWards ? "Loading wards…" : "Select ward" }}</option>
@@ -564,10 +573,12 @@
         <div class="border-b border-outline-variant/30 px-5 py-4">
           <h2 class="font-semibold text-primary">Bulk import agents</h2>
           <p class="text-xs text-outline">
-            Upload CSV/Excel with columns: Deployment Delimitation (the polling unit code, e.g. 27-01-01-001), Polling Unit,
-            Agent Name, Gender, Phone Number, Verification Status (Verified, Pending, Rejected or Not verified). Each agent
-            signs in with their phone number and their first name as password. The older layout (Name, Email, LGA, Ward,
-            Rank) still works.
+            Upload CSV/Excel with columns: Deployment Delimitation, Polling Unit (or Ward, or Senatorial District), Agent
+            Name, Gender, Phone Number, Verification Status (Verified, Pending, Rejected or Not verified). The Deployment
+            Delimitation decides the role: a polling unit code (27-01-01-001) makes a polling unit agent, a ward code
+            (27-01-01) a Ward Collation Officer (Ward Coordinator), a senatorial district name (Ogun Central) a Senatorial
+            Collation Officer. Everyone signs in with their phone number and their first name as password, and sets their
+            own password at first sign-in. The older layout (Name, Email, LGA, Ward, Rank) still works.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-3 p-5">
@@ -578,12 +589,15 @@
             class="text-sm"
             @change="onAgentImportSelected"
           />
+          <span class="text-sm text-on-surface-variant">Sample:</span>
           <button
+            v-for="s in agentImportSamples"
+            :key="s.kind"
             type="button"
-            class="rounded-lg border border-outline-variant/40 px-4 py-2 text-sm font-semibold text-primary hover:bg-surface-container"
-            @click="downloadAgentImportSample"
+            class="rounded-lg border border-outline-variant/40 px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-container"
+            @click="downloadAgentImportSample(s.kind)"
           >
-            Download sample CSV
+            {{ s.label }}
           </button>
           <button
             type="button"
@@ -1268,7 +1282,27 @@ const onboardingForm = reactive({
   lga: "",
   ward: "",
   polling_unit_code: "",
+  senatorial_district: "",
 });
+// Senatorial districts, for Senatorial Collation Officers (from the geography).
+const senatorialDistricts = ref<string[]>([]);
+
+async function loadSenatorialDistricts() {
+  try {
+    const data = await $fetch<{ districts: Record<string, string[]> }>(`${apiBase}/admin/parties/elections`, {
+      headers: authHeaders(),
+    });
+    senatorialDistricts.value = data.districts?.senatorial_district || [];
+  } catch {
+    senatorialDistricts.value = [];
+  }
+}
+
+function onOnboardingRankChange() {
+  if (onboardingForm.rank === "senatorial_collation_officer" && !senatorialDistricts.value.length) {
+    void loadSenatorialDistricts();
+  }
+}
 const agentImportInput = ref<HTMLInputElement | null>(null);
 const agentImportFile = ref<File | null>(null);
 const agentImportBusy = ref(false);
@@ -1287,6 +1321,7 @@ const canOnboardAgents = computed(() => {
 });
 
 function rankLabel(rank?: string | null) {
+  if (rank === "senatorial_collation_officer") return "Senatorial Collation Officer";
   if (rank === "lga_supervisor") return "LGA Coordinator";
   if (rank === "ward_supervisor") return "Ward Coordinator";
   if (rank === "supervisor") return "Supervisor";
@@ -2099,14 +2134,16 @@ async function onboardAgent() {
   onboardingBusy.value = true;
   onboardingError.value = "";
   try {
+    const senatorial = onboardingForm.rank === "senatorial_collation_officer";
     const body: Record<string, string> = {
       name: onboardingForm.name,
       email: onboardingForm.email,
       password: onboardingForm.password,
       rank: onboardingForm.rank,
-      lga: onboardingForm.lga,
     };
-    if (onboardingForm.rank !== "lga_supervisor" && onboardingForm.ward) {
+    if (senatorial) body.senatorial_district = onboardingForm.senatorial_district;
+    else body.lga = onboardingForm.lga;
+    if (!senatorial && onboardingForm.rank !== "lga_supervisor" && onboardingForm.ward) {
       body.ward = onboardingForm.ward;
     }
     if (onboardingForm.rank === "polling_unit_agent" && onboardingForm.polling_unit_code.trim()) {
@@ -2125,6 +2162,7 @@ async function onboardAgent() {
     onboardingForm.lga = "";
     onboardingForm.ward = "";
     onboardingForm.polling_unit_code = "";
+    onboardingForm.senatorial_district = "";
     onboardingWards.value = [];
     message.value = "Agent account created.";
     await loadAgents();
@@ -2141,15 +2179,48 @@ function onAgentImportSelected(event: Event) {
   agentImportMessage.value = agentImportFile.value ? agentImportFile.value.name : "";
 }
 
-function downloadAgentImportSample() {
-  // Polling unit agent deployment: the delimitation (INEC polling unit code) gives the LGA and
-  // ward. Agents sign in with their phone number; their first name is the password.
-  const lines = [
-    "Deployment Delimitation,Polling Unit,Agent Name,Gender,Phone Number,Verification Status",
-    "27-01-01-001,O.U.S PRY. SCHOOL IKEREKU I,Adaeze Okafor,Female,08031234567,Verified",
-    "27-01-01-002,O.U.S PRY. SCHOOL IKEREKU II,Babatunde Adeyemi,Male,08051234567,Pending",
-    "27-01-01-003,NEAR HOLY TRINITY CHURCH I,Chinedu Eze,Male,07061234567,Not verified",
-  ];
+type AgentImportSample = "polling_unit" | "ward" | "senatorial";
+
+const agentImportSamples: { kind: AgentImportSample; label: string }[] = [
+  { kind: "polling_unit", label: "Polling unit agents" },
+  { kind: "ward", label: "Ward collation officers" },
+  { kind: "senatorial", label: "Senatorial collation officers" },
+];
+
+// Deployment sheets: the Deployment Delimitation (INEC polling unit code, ward code, or senatorial
+// district name) gives the role and area. Everyone signs in with their phone number; their first
+// name is the password until they set their own.
+const AGENT_IMPORT_SAMPLES: Record<AgentImportSample, { file: string; lines: string[] }> = {
+  polling_unit: {
+    file: "polling-unit-agents-sample.csv",
+    lines: [
+      "Deployment Delimitation,Polling Unit,Agent Name,Gender,Phone Number,Verification Status",
+      "27-01-01-001,O.U.S PRY. SCHOOL IKEREKU I,Adaeze Okafor,Female,08031234567,Verified",
+      "27-01-01-002,O.U.S PRY. SCHOOL IKEREKU II,Babatunde Adeyemi,Male,08051234567,Pending",
+      "27-01-01-003,NEAR HOLY TRINITY CHURCH I,Chinedu Eze,Male,07061234567,Not verified",
+    ],
+  },
+  ward: {
+    file: "ward-collation-officers-sample.csv",
+    lines: [
+      "Deployment Delimitation,Ward,Agent Name,Gender,Phone Number,Verification Status",
+      "27-01-01,IKEREKU,Funmilayo Bakare,Female,08061234567,Verified",
+      "27-01-02,IKIJA,Ibrahim Lawal,Male,08071234567,Pending",
+    ],
+  },
+  senatorial: {
+    file: "senatorial-collation-officers-sample.csv",
+    lines: [
+      "Deployment Delimitation,Senatorial District,Agent Name,Gender,Phone Number,Verification Status",
+      "Ogun Central,Ogun Central,Oluwaseun Adebayo,Male,08091234567,Verified",
+      "Ogun East,Ogun East,Ngozi Obi,Female,08101234567,Verified",
+      "Ogun West,Ogun West,Tunde Salami,Male,08111234567,Pending",
+    ],
+  },
+};
+
+function downloadAgentImportSample(kind: AgentImportSample) {
+  const { file, lines } = AGENT_IMPORT_SAMPLES[kind];
   // Excel would read the codes and phone numbers as numbers (dropping the leading 0): write them as text.
   const csv = lines
     .map((line, i) =>
@@ -2157,7 +2228,8 @@ function downloadAgentImportSample() {
         ? line
         : line
             .split(",")
-            .map((cell, col) => (col === 0 || col === 4 ? `="${cell}"` : `"${cell}"`))
+            // Codes and phones as text; a district name needs no protection.
+            .map((cell, col) => ((col === 0 && kind !== "senatorial") || col === 4 ? `="${cell}"` : `"${cell}"`))
             .join(","),
     )
     .join("\n");
@@ -2165,7 +2237,7 @@ function downloadAgentImportSample() {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "polling-unit-agents-sample.csv";
+  link.download = file;
   link.click();
   URL.revokeObjectURL(url);
 }
