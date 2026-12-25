@@ -55,7 +55,6 @@ const legal = computed(() => {
   const v = (k: string) => s.states?.[k]?.value;
   return {
     ec8a: v("ec8a_signature"),
-    ec8b: v("collation_signature"),
     duplicate: v("ec8a_duplicate_received"),
     bvasFinal: v("bvas_accredited_final") as number | undefined,
     sheetVotes: s.result_sheet_votes,
@@ -585,7 +584,6 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
               <template v-if="u.milestones?.arrived_collation">Arrived {{ timeText(u.milestones.arrived_collation.first_at) }}</template>
               <template v-else-if="u.milestones?.left_for_collation">En route since {{ timeText(u.milestones.left_for_collation.first_at) }}</template>
               <span v-else class="text-outline">—</span>
-              <span v-if="stateValue(u, 'collation_status')" class="block text-[10px]">{{ COLLATION_LABELS[String(stateValue(u, "collation_status"))] }}</span>
             </td>
             <td class="px-3 py-2 text-outline">{{ timeText(u.last_event_at) }}</td>
             <td class="px-3 py-2" :class="u.open_alerts ? 'font-semibold text-error' : 'text-outline'">{{ u.open_alerts }}</td>
@@ -632,9 +630,9 @@ const yesClass = (v: unknown, bad = false) => (v === true ? (bad ? "text-error" 
 
           <div v-if="legal" class="grid grid-cols-2 gap-2 text-xs">
             <div class="rounded-xl bg-surface-container-low p-3">
-              <p :class="capsLabel">EC8A / collation sheet</p>
-              <p class="mt-1 font-semibold" :class="String(legal.ec8a).startsWith('declined') || String(legal.ec8b).startsWith('declined') ? 'text-error' : ''">
-                {{ eventValueText("ec8a_signature", legal.ec8a) || "—" }} / {{ eventValueText("collation_signature", legal.ec8b) || "—" }}
+              <p :class="capsLabel">EC8A sign-off</p>
+              <p class="mt-1 font-semibold" :class="String(legal.ec8a).startsWith('declined') ? 'text-error' : ''">
+                {{ eventValueText("ec8a_signature", legal.ec8a) || "—" }}
               </p>
             </div>
             <div class="rounded-xl bg-surface-container-low p-3">

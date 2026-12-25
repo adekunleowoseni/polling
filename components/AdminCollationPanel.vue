@@ -27,7 +27,16 @@ type Centre = {
   signed: boolean | null;
   refusal_reason: string | null;
   objections: { against_label: string; note: string; at: string; by: string | null }[];
-  sheet: { party_votes: Record<string, number>; total_votes: number; uploaded_at: string | null; uploaded_by: string | null; has_photo: boolean } | null;
+  sheet: {
+    party_votes: Record<string, number>;
+    total_votes: number;
+    uploaded_at: string | null;
+    uploaded_by: string | null;
+    has_photo: boolean;
+    sha256: string | null;
+    seal_verified: boolean | null;
+    device_check_ok: boolean | null;
+  } | null;
   crosscheck: {
     below_label: string;
     expected: number;
@@ -283,6 +292,12 @@ onMounted(async () => {
           <h3 class="font-semibold text-primary">{{ detail.sheet_form }} photo</h3>
           <a :href="photoUrl" target="_blank" rel="noopener"><img :src="photoUrl" :alt="`${detail.sheet_form} for ${detail.area_label}`" class="mt-2 w-full rounded-lg" /></a>
           <p class="mt-1 text-xs text-outline">Sent by {{ detail.sheet?.uploaded_by }} at {{ time(detail.sheet?.uploaded_at || null) }}</p>
+          <p class="mt-1 text-xs" :class="detail.sheet?.seal_verified ? 'text-deep-navy' : 'text-error'">
+            <span class="material-symbols-outlined align-middle text-[14px]">{{ detail.sheet?.seal_verified ? "verified" : "gpp_maybe" }}</span>
+            {{ detail.sheet?.seal_verified ? "Sealed at capture: the fingerprint matches the one the app made when the photo was taken." : "No verified capture seal on this photo." }}
+            <template v-if="detail.sheet?.device_check_ok === false"> Device check flagged issues at capture.</template>
+          </p>
+          <p v-if="detail.sheet?.sha256" class="mt-1 break-all font-mono text-[10px] text-outline">SHA-256 {{ detail.sheet.sha256 }}</p>
         </section>
 
         <section v-if="detail.objections.length" class="mt-5">

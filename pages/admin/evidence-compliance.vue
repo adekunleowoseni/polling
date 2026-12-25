@@ -73,6 +73,7 @@ const KIND_LABELS: Record<string, string> = {
   inspection_photo: "Inspection photos",
   unit_photo: "Unit & incident photos",
   feed_snap: "Live-feed snaps",
+  collation_sheet: "Collation sheets (EC8B, EC8C, district)",
 };
 
 async function load() {
