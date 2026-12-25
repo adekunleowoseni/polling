@@ -486,6 +486,15 @@
       />
     </section>
 
+    <section v-else-if="DEPLOYMENT_KINDS[activeTab]" class="flex flex-col gap-6">
+      <AdminDeploymentPanel
+        :kind="DEPLOYMENT_KINDS[activeTab]!"
+        :org-id="orgQuery.org_id ? String(orgQuery.org_id) : null"
+        @open-agent="openAgentModal"
+        @error="(msg: string) => (actionError = msg)"
+      />
+    </section>
+
     <section v-else-if="activeTab === 'hierarchy'" class="flex flex-col gap-6">
       <AdminFieldTeamPanel @error="(msg: string) => (actionError = msg)" />
     </section>
@@ -585,6 +594,7 @@
           <input
             ref="agentImportInput"
             type="file"
+            multiple
             accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             class="text-sm"
             @change="onAgentImportSelected"
@@ -602,12 +612,20 @@
           <button
             type="button"
             class="rounded-lg bg-deep-navy px-4 py-2 text-sm font-semibold text-pure-white disabled:opacity-50"
-            :disabled="agentImportBusy || !agentImportFile"
+            :disabled="agentImportBusy || !agentImportFiles.length"
             @click="importAgentsBulk"
           >
-            {{ agentImportBusy ? "Importing…" : "Import file" }}
+            {{ agentImportBusy ? "Importing…" : agentImportFiles.length > 1 ? `Import ${agentImportFiles.length} files` : "Import file" }}
           </button>
           <p v-if="agentImportMessage" class="text-sm text-on-surface-variant">{{ agentImportMessage }}</p>
+          <button
+            v-if="agentImportSkipped.length"
+            type="button"
+            class="text-sm font-semibold text-electric-pink underline"
+            @click="downloadSkippedRows"
+          >
+            Download {{ agentImportSkipped.length }} skipped row(s)
+          </button>
         </div>
       </section>
 
@@ -1226,6 +1244,14 @@ const { selectedOrgId, selectedOrg, orgQuery, loadOrganizations } = useAdminOrgC
 const { lgas, wards: onboardingWards, loadingWards: loadingOnboardingWards, loadLgas, loadWards } = useOgunGeo();
 const { activeTab, searchQuery, setTab } = useAdminShell();
 
+// Election Deployment lists in the sidebar: tab -> list.
+const DEPLOYMENT_KINDS: Record<string, "units" | "polling_unit" | "ward" | "senatorial" | undefined> = {
+  "deploy-units": "units",
+  "deploy-pu-agents": "polling_unit",
+  "deploy-ward-officers": "ward",
+  "deploy-senatorial": "senatorial",
+};
+
 const ALL_TABS = [
   { id: "overview", label: "Overview" },
   { id: "feeds", label: "Live feeds" },
@@ -1304,7 +1330,10 @@ function onOnboardingRankChange() {
   }
 }
 const agentImportInput = ref<HTMLInputElement | null>(null);
-const agentImportFile = ref<File | null>(null);
+// Several files at once (e.g. one workbook per LGA), imported one after another.
+const agentImportFiles = ref<File[]>([]);
+// Rows the import skipped, with the file and the reason, for download.
+const agentImportSkipped = ref<{ file: string; reason: string }[]>([]);
 const agentImportBusy = ref(false);
 const agentImportMessage = ref("");
 
@@ -1740,6 +1769,10 @@ const pageTitle = computed(() => {
   }
   if (activeTab.value === "agents") return "Voter & supporter directory";
   if (activeTab.value === "field-agents") return "Agent accounts & onboarding";
+  if (activeTab.value === "deploy-units") return "Polling units & deployed agents";
+  if (activeTab.value === "deploy-pu-agents") return "Polling unit agents";
+  if (activeTab.value === "deploy-ward-officers") return "Ward collation officers";
+  if (activeTab.value === "deploy-senatorial") return "Senatorial collation officers";
   if (activeTab.value === "recordings") return "Field Canvassing & Turf Command";
   if (activeTab.value === "sms-analytics") return "SMS Delivery & Response Analytics";
   if (activeTab.value === "disbursements") return "Fundraising";
@@ -2175,8 +2208,12 @@ async function onboardAgent() {
 
 function onAgentImportSelected(event: Event) {
   const input = event.target as HTMLInputElement;
-  agentImportFile.value = input.files?.[0] || null;
-  agentImportMessage.value = agentImportFile.value ? agentImportFile.value.name : "";
+  agentImportFiles.value = Array.from(input.files || []);
+  agentImportSkipped.value = [];
+  agentImportMessage.value =
+    agentImportFiles.value.length > 1
+      ? `${agentImportFiles.value.length} files selected`
+      : agentImportFiles.value[0]?.name || "";
 }
 
 type AgentImportSample = "polling_unit" | "ward" | "senatorial";
@@ -2243,33 +2280,55 @@ function downloadAgentImportSample(kind: AgentImportSample) {
 }
 
 async function importAgentsBulk() {
-  if (!agentImportFile.value) return;
+  if (!agentImportFiles.value.length) return;
   agentImportBusy.value = true;
   agentImportMessage.value = "";
-  try {
-    const body = new FormData();
-    body.append("file", agentImportFile.value);
-    const res = await $fetch<{ created: number; skipped: number; errors: string[] }>(
-      `${apiBase}/admin/agents/import`,
-      {
-        method: "POST",
-        headers: authHeaders(),
-        query: orgQuery.value,
-        body,
-      },
-    );
-    message.value = `Imported ${res.created} agent(s); skipped ${res.skipped}.`;
-    if (res.errors?.length) {
-      agentImportMessage.value = res.errors.slice(0, 3).join(" · ");
+  agentImportSkipped.value = [];
+  let created = 0;
+  let skipped = 0;
+  const failed: string[] = [];
+  const files = [...agentImportFiles.value];
+  for (const [i, file] of files.entries()) {
+    agentImportMessage.value = files.length > 1 ? `Importing ${i + 1} of ${files.length}: ${file.name}…` : `Importing ${file.name}…`;
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await $fetch<{ created: number; skipped: number; errors: string[] }>(
+        `${apiBase}/admin/agents/import`,
+        {
+          method: "POST",
+          headers: authHeaders(),
+          query: orgQuery.value,
+          body,
+        },
+      );
+      created += res.created;
+      skipped += res.skipped;
+      agentImportSkipped.value.push(...(res.errors || []).map((reason) => ({ file: file.name, reason })));
+    } catch (error: any) {
+      const detail = error?.data?.detail;
+      failed.push(`${file.name}: ${typeof detail === "string" ? detail : "import failed"}`);
     }
-    agentImportFile.value = null;
-    if (agentImportInput.value) agentImportInput.value.value = "";
-    await loadAgents();
-  } catch (error: any) {
-    actionError.value = error?.data?.detail || "Bulk import failed.";
-  } finally {
-    agentImportBusy.value = false;
   }
+  message.value = `Imported ${created} agent(s); skipped ${skipped}.`;
+  agentImportMessage.value = failed.length ? `Could not import ${failed.join(" · ")}` : "";
+  if (failed.length) actionError.value = `${failed.length} file(s) could not be imported.`;
+  agentImportFiles.value = [];
+  if (agentImportInput.value) agentImportInput.value.value = "";
+  agentImportBusy.value = false;
+  await loadAgents();
+}
+
+function downloadSkippedRows() {
+  const quote = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const lines = ["File,Row and reason", ...agentImportSkipped.value.map((r) => `${quote(r.file)},${quote(r.reason)}`)];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "agent-import-skipped-rows.csv";
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 async function loadPendingAccreditations() {

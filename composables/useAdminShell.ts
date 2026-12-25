@@ -32,6 +32,16 @@ export const ADMIN_NAV_GROUPS = [
     ],
   },
   {
+    id: "deployment",
+    label: "Election Deployment",
+    items: [
+      { id: "deploy-units", label: "Polling Units", icon: "where_to_vote" },
+      { id: "deploy-pu-agents", label: "Polling Unit Agents", icon: "person_pin_circle" },
+      { id: "deploy-ward-officers", label: "Ward Collation Officers", icon: "holiday_village" },
+      { id: "deploy-senatorial", label: "Senatorial Collation Officers", icon: "account_tree" },
+    ],
+  },
+  {
     id: "field",
     label: "Field Operations",
     items: [
@@ -79,6 +89,7 @@ export function useAdminShell() {
   const openNavGroups = useState<string[]>("adminOpenNavGroups", () => [
     "command",
     "crm",
+    "deployment",
     "field",
     "fundraising",
     "system",
