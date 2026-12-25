@@ -486,6 +486,10 @@
       />
     </section>
 
+    <section v-else-if="activeTab === 'deploy-collation'" class="flex flex-col gap-6">
+      <AdminCollationPanel :org-id="orgQuery.org_id ? String(orgQuery.org_id) : null" @error="(msg: string) => (actionError = msg)" />
+    </section>
+
     <section v-else-if="DEPLOYMENT_KINDS[activeTab]" class="flex flex-col gap-6">
       <AdminDeploymentPanel
         :kind="DEPLOYMENT_KINDS[activeTab]!"
@@ -680,66 +684,13 @@
         </div>
       </div>
 
-      <div class="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/30 px-5 py-4">
-          <div>
-            <h2 class="font-semibold text-primary">Agent accounts</h2>
-            <p class="text-xs text-outline">
-              {{ filteredAgents.length }} of {{ scopedAgents.length }} agent(s)
-              <span v-if="stateScopeFilter !== 'all'"> · {{ stateScopeFilter }}</span>
-            </p>
-          </div>
-          <input
-            v-model="agentSearch"
-            type="search"
-            placeholder="Search name, email, state, LGA, ward…"
-            class="w-full max-w-xs rounded-xl bg-off-white px-3 py-2 text-sm text-on-surface focus:outline-none"
-          />
-        </div>
-
-        <div v-if="loadingAgents" class="p-8 text-center text-sm text-outline">Loading…</div>
-        <div v-else-if="!filteredAgents.length" class="p-8 text-center text-sm text-outline">No agents match your search.</div>
-
-        <div v-else class="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <button
-            v-for="agent in filteredAgents"
-            :key="agent.id"
-            type="button"
-            class="rounded-xl bg-surface-container-low p-4 text-left transition hover:bg-surface-container"
-            @click="openAgentPage(agent.id)"
-          >
-            <p class="truncate font-medium text-primary">{{ agent.name }}</p>
-            <p class="truncate text-xs text-outline">{{ agent.email }}</p>
-            <p class="mt-1 text-[11px] font-semibold text-electric-pink">
-              {{ agent.rank_label || rankLabel(agent.rank) }}
-            </p>
-            <p v-if="agent.state || agent.lga" class="mt-2 truncate text-xs text-action-green">
-              <span v-if="agent.state" class="font-semibold">{{ agent.state }}</span>
-              <span v-if="agent.state && agent.lga"> · </span>
-              <span v-if="agent.lga">{{ agent.lga }}</span>
-              <span v-if="agent.ward"> · {{ agent.ward }}</span>
-            </p>
-            <p v-else class="mt-2 text-xs text-secondary">Unassigned</p>
-            <dl class="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div class="rounded bg-surface-container-lowest px-2 py-1">
-                <dt class="text-outline">Units</dt>
-                <dd class="font-semibold text-primary">{{ agent.polling_unit_count }}</dd>
-              </div>
-              <div class="rounded bg-surface-container-lowest px-2 py-1">
-                <dt class="text-outline">Live</dt>
-                <dd class="font-semibold text-secondary">{{ agent.live_unit_count }}</dd>
-              </div>
-              <div class="rounded bg-surface-container-lowest px-2 py-1">
-                <dt class="text-outline">Data</dt>
-                <dd class="font-semibold text-primary">
-                  {{ agent.data_claims_used ?? 0 }}/{{ agent.data_claim_limit ?? 1 }}
-                </dd>
-              </div>
-            </dl>
-            <p class="mt-3 text-[10px] text-secondary">Open team &amp; voters →</p>
-          </button>
-        </div>
-      </div>
+      <!-- Agent accounts, grouped Senatorial District → LGA → Ward -->
+      <AdminDeploymentPanel
+        kind="all"
+        :org-id="orgQuery.org_id ? String(orgQuery.org_id) : null"
+        @open-agent="openAgentPage"
+        @error="(msg: string) => (actionError = msg)"
+      />
     </section>
 
     <section v-else-if="activeTab === 'sms-analytics'" class="flex flex-col gap-6">
@@ -1245,7 +1196,7 @@ const { lgas, wards: onboardingWards, loadingWards: loadingOnboardingWards, load
 const { activeTab, searchQuery, setTab } = useAdminShell();
 
 // Election Deployment lists in the sidebar: tab -> list.
-const DEPLOYMENT_KINDS: Record<string, "units" | "polling_unit" | "ward" | "senatorial" | undefined> = {
+const DEPLOYMENT_KINDS: Record<string, "units" | "polling_unit" | "ward" | "senatorial" | "all" | undefined> = {
   "deploy-units": "units",
   "deploy-pu-agents": "polling_unit",
   "deploy-ward-officers": "ward",
@@ -1773,6 +1724,7 @@ const pageTitle = computed(() => {
   if (activeTab.value === "deploy-pu-agents") return "Polling unit agents";
   if (activeTab.value === "deploy-ward-officers") return "Ward collation officers";
   if (activeTab.value === "deploy-senatorial") return "Senatorial collation officers";
+  if (activeTab.value === "deploy-collation") return "Collation centres";
   if (activeTab.value === "recordings") return "Field Canvassing & Turf Command";
   if (activeTab.value === "sms-analytics") return "SMS Delivery & Response Analytics";
   if (activeTab.value === "disbursements") return "Fundraising";
