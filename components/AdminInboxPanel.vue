@@ -17,8 +17,21 @@ const form = reactive({
   title: "",
   body: "",
   attachment_url: "",
-  audience: "both" as "voter" | "member" | "both",
+  audience: "both" as "voter" | "member" | "both" | "none",
+  agent_groups: [] as string[],
 });
+
+/** Election-day agents who can also receive in-app messages (in the agent app's Messages). */
+const AGENT_GROUPS = [
+  { id: "polling_unit_agents", label: "Polling unit agents" },
+  { id: "ward_collation_officers", label: "Ward Collation Officers" },
+  { id: "senatorial_collation_officers", label: "Senatorial Collation Officers" },
+];
+function toggleGroup(id: string) {
+  const i = form.agent_groups.indexOf(id);
+  if (i === -1) form.agent_groups.push(id);
+  else form.agent_groups.splice(i, 1);
+}
 
 const previewBody = computed(() => form.body.trim() || "Your message will appear here…");
 
@@ -27,7 +40,7 @@ async function refresh() {
   try {
     items.value = await loadBroadcasts();
   } catch (e: unknown) {
-    emit("error", e instanceof Error ? e.message : "Failed to load inbox posts.");
+    emit("error", e instanceof Error ? e.message : "Failed to load in-app messages.");
   } finally {
     loading.value = false;
   }
@@ -36,6 +49,10 @@ async function refresh() {
 async function submit() {
   if (!form.title.trim() || !form.body.trim()) {
     emit("error", "Add a title and message.");
+    return;
+  }
+  if (form.audience === "none" && !form.agent_groups.length) {
+    emit("error", "Choose who gets the message.");
     return;
   }
   const geoErr = geo.validate();
@@ -51,6 +68,7 @@ async function submit() {
       title: form.title.trim(),
       body: form.body.trim(),
       audience: form.audience,
+      agent_groups: [...form.agent_groups],
       ...geoPayload,
     };
     if (form.attachment_url?.trim()) body.attachment_url = form.attachment_url.trim();
@@ -76,10 +94,10 @@ function formatWhen(iso: string) {
   }
 }
 
-function audienceLabel(a: string) {
-  if (a === "member") return "Members";
-  if (a === "voter") return "Voters";
-  return "Voters & members";
+function audienceLabel(a: string, groups: string[] = []) {
+  const people = a === "member" ? "Members" : a === "voter" ? "Voters" : a === "none" ? "" : "Voters & members";
+  const agents = AGENT_GROUPS.filter((g) => groups.includes(g.id)).map((g) => g.label);
+  return [people, ...agents].filter(Boolean).join(", ") || "No one";
 }
 
 function typeLabel(t: string) {
@@ -114,12 +132,13 @@ onMounted(refresh);
   <div class="flex w-full flex-col gap-6 pb-10">
     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
-        <p class="font-label-caps text-[11px] uppercase tracking-wider text-outline">Inbox dispatch</p>
+        <p class="font-label-caps text-[11px] uppercase tracking-wider text-outline">Supporter CRM</p>
         <h1 class="mt-1 font-headline-md text-2xl font-bold tracking-tight text-primary">
-          Post to voter & member inbox
+          Send in-app message
         </h1>
         <p class="mt-1 max-w-xl text-sm text-on-surface-variant">
-          Target all of a state, or select multiple LGAs, wards, or polling units.
+          Messages appear in the mobile app: voters and members in their Messages, and polling unit agents, Ward and Senatorial
+          Collation Officers in theirs. Target all of a state, or select multiple LGAs, wards, or polling units.
         </p>
       </div>
       <button
@@ -278,7 +297,7 @@ onMounted(refresh);
           </div>
 
           <label class="block">
-            <span class="text-xs font-medium text-on-surface-variant">Who receives it</span>
+            <span class="text-xs font-medium text-on-surface-variant">Voters and members</span>
             <select
               v-model="form.audience"
               class="mt-1.5 w-full rounded-xl bg-off-white px-3 py-2.5 text-sm text-on-surface outline-none"
@@ -286,8 +305,19 @@ onMounted(refresh);
               <option value="both">Voters & members</option>
               <option value="voter">Voters only</option>
               <option value="member">Members only</option>
+              <option value="none">No voters or members</option>
             </select>
           </label>
+          <fieldset class="sm:col-span-2">
+            <legend class="text-xs font-medium text-on-surface-variant">Agents</legend>
+            <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-2">
+              <label v-for="g in AGENT_GROUPS" :key="g.id" class="flex items-center gap-2 text-sm">
+                <input type="checkbox" class="h-4 w-4" :checked="form.agent_groups.includes(g.id)" @change="toggleGroup(g.id)" />
+                {{ g.label }}
+              </label>
+            </div>
+            <p class="mt-1 text-[11px] text-outline">A Senatorial Collation Officer gets it when their district covers a chosen area.</p>
+          </fieldset>
           <label class="block">
             <span class="text-xs font-medium text-on-surface-variant">Type</span>
             <select
@@ -349,7 +379,7 @@ onMounted(refresh);
           </p>
           <p class="mt-auto pt-2 text-[11px] text-outline">
             {{ geo.targetSummary }}
-            · {{ audienceLabel(form.audience || "both") }}
+            · {{ audienceLabel(form.audience || "both", form.agent_groups) }}
           </p>
         </div>
       </section>
@@ -359,7 +389,7 @@ onMounted(refresh);
       <div class="mb-4 flex items-center justify-between gap-3">
         <div>
           <h2 class="text-sm font-semibold text-primary">Recent posts</h2>
-          <p class="text-xs text-on-surface-variant">Posts already sent to inboxes</p>
+          <p class="text-xs text-on-surface-variant">Messages already sent</p>
         </div>
         <button
           type="button"
@@ -380,7 +410,7 @@ onMounted(refresh);
           <div class="min-w-0 flex-1">
             <p class="font-medium text-on-surface">{{ item.title }}</p>
             <p class="mt-0.5 text-xs text-on-surface-variant">
-              {{ scopeLabel(item) }} · {{ audienceLabel(item.audience) }}
+              {{ scopeLabel(item) }} · {{ audienceLabel(item.audience, item.agent_groups) }}
             </p>
             <p class="mt-2 line-clamp-2 text-sm text-on-surface-variant">{{ item.body }}</p>
             <p class="mt-2 text-xs text-outline">

@@ -191,7 +191,7 @@
             <button
               type="button"
               class="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-              aria-label="Inbox"
+              aria-label="In-app messages"
               @click="setTab('inbox')"
             >
               <span class="material-symbols-outlined text-[20px]">notifications</span>
@@ -253,7 +253,6 @@ const setupLinks = computed(() =>
     ? [
         { to: "/admin/geography", label: "LGAs, wards & units", icon: "account_tree" },
         { to: "/admin/sms-senders", label: "SMS sender IDs", icon: "sms" },
-        { to: "/admin/sms-area", label: "SMS by area", icon: "campaign" },
       ]
     : [],
 );

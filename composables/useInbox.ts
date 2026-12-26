@@ -14,6 +14,7 @@ export type InboxBroadcast = {
   wards?: string[];
   polling_unit_codes?: string[];
   audience: string;
+  agent_groups?: string[];
   recipient_count: number;
   sender_name: string;
   created_at: string;
@@ -33,7 +34,9 @@ export type InboxPostCreate = {
   lgas?: string[];
   wards?: string[];
   polling_unit_codes?: string[];
-  audience?: "voter" | "member" | "both";
+  audience?: "voter" | "member" | "both" | "none";
+  /** polling_unit_agents | ward_collation_officers | senatorial_collation_officers */
+  agent_groups?: string[];
 };
 
 export function useInbox() {

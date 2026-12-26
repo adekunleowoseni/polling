@@ -1222,7 +1222,7 @@ const ALL_TABS = [
   { id: "payment-gateways", label: "Payment Gateways" },
   { id: "integrations", label: "Integrations" },
   { id: "packages", label: "Packages" },
-  { id: "inbox", label: "Inbox" },
+  { id: "inbox", label: "In-App Messages" },
   { id: "audit", label: "Independent Audit" },
   { id: "mobile-device-log", label: "Mobile Device Log" },
   { id: "organizations", label: "Organizations" },

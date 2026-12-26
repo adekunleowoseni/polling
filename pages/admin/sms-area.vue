@@ -9,12 +9,14 @@ type Options = {
   federal_constituency: string[];
   state_constituency: string[];
   placeholders: string[];
+  agent_groups: { id: string; label: string }[];
 };
-type Preview = { voters: number; contacts: number; with_phone: number; recipients: number; segments: number; credits: number; areas: string[] };
+type Preview = { voters: number; contacts: number; agents: number; agent_groups: Record<string, number>; with_phone: number; recipients: number; segments: number; credits: number; areas: string[] };
 type Broadcast = {
   id: string;
   body: string;
   areas: string[];
+  audience: string[];
   status: "sending" | "done" | "failed";
   recipients: number;
   sent: number;
@@ -30,7 +32,6 @@ type PickKind = "lgas" | "wards" | "polling_units" | "senatorial_districts" | "f
 const route = useRoute();
 const { requireAdmin, isSuperAdmin, isOrgManager, isImpersonating, authHeaders, apiBase } = useAdminAuth();
 const ops = useFieldOps();
-const { activeTab } = useAdminShell();
 
 const options = ref<Options | null>(null);
 const loading = ref(true);
@@ -38,15 +39,18 @@ const error = ref("");
 const message = ref("");
 const busy = ref(false);
 
-// The areas chosen: anyone in any of them gets the message once.
+// Who gets it, and where: everyone, or anyone in any chosen area (each number gets it once).
 const target = reactive({
+  everywhere: false,
+  include_voters: true,
+  include_contacts: false,
+  agent_groups: [] as string[],
   lgas: [] as string[],
   wards: [] as { lga: string; ward: string }[],
   polling_units: [] as string[],
   senatorial_districts: [] as string[],
   federal_constituencies: [] as string[],
   state_constituencies: [] as string[],
-  include_contacts: false,
 });
 const unitNames = reactive<Record<string, string>>({});
 const pick = ref<PickKind>("lgas");
@@ -76,6 +80,8 @@ const chosenCount = computed(
     target.lgas.length + target.wards.length + target.polling_units.length + target.senatorial_districts.length +
     target.federal_constituencies.length + target.state_constituencies.length,
 );
+const whoChosen = computed(() => target.include_voters || target.include_contacts || target.agent_groups.length > 0);
+const ready = computed(() => whoChosen.value && (target.everywhere || chosenCount.value > 0));
 const pages = computed(() => (body.value.length <= 160 ? 1 : Math.ceil(body.value.length / 153)));
 
 function toggle(list: string[], value: string) {
@@ -131,7 +137,7 @@ watch(
   [() => JSON.stringify(target), body],
   () => {
     if (previewTimer) clearTimeout(previewTimer);
-    if (!chosenCount.value) {
+    if (!ready.value) {
       preview.value = null;
       return;
     }
@@ -175,7 +181,7 @@ async function sendTest() {
 async function send() {
   if (!preview.value || !body.value.trim()) return;
   const p = preview.value;
-  if (!confirm(`Send this SMS to ${p.recipients.toLocaleString()} phone number(s) in ${p.areas.join(", ")}?\n\nAbout ${p.credits.toLocaleString()} SMS credit(s). This can't be undone.`)) return;
+  if (!confirm(`Send this SMS to ${p.recipients.toLocaleString()} phone number(s) (${whoLabel.value}) in ${p.areas.join(", ")}?\n\nAbout ${p.credits.toLocaleString()} SMS credit(s). This can't be undone.`)) return;
   error.value = "";
   message.value = "";
   busy.value = true;
@@ -211,7 +217,6 @@ function fmt(ts: string | null) {
 
 onMounted(async () => {
   if (!requireAdmin(route.fullPath)) return;
-  activeTab.value = "sms-analytics";
   if (!canSend.value) {
     loading.value = false;
     return;
@@ -226,7 +231,17 @@ onMounted(async () => {
   }
 });
 
-useHead({ title: "SMS by area" });
+const whoLabel = computed(() =>
+  [
+    target.include_voters ? "voters" : "",
+    target.include_contacts ? "supporter contacts" : "",
+    ...(options.value?.agent_groups ?? []).filter((g) => target.agent_groups.includes(g.id)).map((g) => g.label),
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
+
+useHead({ title: "Send SMS" });
 const card = "rounded-2xl bg-surface-container-lowest p-5 shadow-sm";
 const capsLabel = "font-label-caps text-[11px] font-semibold uppercase tracking-wider text-outline";
 const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibold ${on ? "border-deep-navy bg-deep-navy text-pure-white" : "border-outline-variant text-on-surface hover:bg-surface-container-low"}`;
@@ -236,11 +251,11 @@ const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibo
   <div class="mx-auto flex w-full max-w-5xl flex-col gap-5 p-4 sm:p-6 md:p-8">
     <div>
       <p :class="capsLabel">Messaging</p>
-      <h1 class="mt-1 font-headline-md text-2xl font-bold tracking-tight text-primary">SMS by area</h1>
+      <h1 class="mt-1 font-headline-md text-2xl font-bold tracking-tight text-primary">Send SMS</h1>
       <p class="mt-1 max-w-3xl text-sm text-outline">
-        Text your voters by LGA, ward, polling unit, senatorial district or constituency. Pick any mix of areas: someone in more than
-        one gets the message once. Messages go out under your organization's promotional sender ID (or the platform's until yours is
-        approved).
+        Text voters, supporter contacts, polling unit agents, Ward Collation Officers and Senatorial Collation Officers, everywhere
+        or by LGA, ward, polling unit, senatorial district or constituency. Each phone number gets the message once. Messages go out
+        under your organization's promotional sender ID (or the platform's until yours is approved).
       </p>
     </div>
 
@@ -249,12 +264,38 @@ const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibo
 
     <div v-if="loading" :class="card" class="h-40 animate-pulse" />
     <p v-else-if="!canSend" class="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
-      Only organization admins send SMS by area. Super admins: enter an organization first.
+      Only organization admins send SMS. Super admins: enter an organization first.
     </p>
 
     <template v-else-if="options">
       <section :class="card">
         <h2 class="font-button-text text-lg font-bold text-primary">1. Who gets it</h2>
+        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="target.include_voters" type="checkbox" class="h-4 w-4" />
+            Registered voters
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="target.include_contacts" type="checkbox" class="h-4 w-4" />
+            Supporter contacts
+          </label>
+          <label v-for="g in options.agent_groups" :key="g.id" class="flex items-center gap-2 text-sm">
+            <input type="checkbox" class="h-4 w-4" :checked="target.agent_groups.includes(g.id)" @change="toggle(target.agent_groups, g.id)" />
+            {{ g.label }}
+          </label>
+        </div>
+        <p v-if="!whoChosen" class="mt-2 text-xs text-error">Choose at least one group.</p>
+      </section>
+
+      <section :class="card">
+        <h2 class="font-button-text text-lg font-bold text-primary">2. Where</h2>
+        <div class="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Where">
+          <button type="button" role="radio" :aria-checked="target.everywhere" class="rounded-xl px-3 py-1.5 text-sm font-semibold" :class="target.everywhere ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface'" @click="target.everywhere = true">Every area</button>
+          <button type="button" role="radio" :aria-checked="!target.everywhere" class="rounded-xl px-3 py-1.5 text-sm font-semibold" :class="!target.everywhere ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface'" @click="target.everywhere = false">Choose areas</button>
+        </div>
+        <p v-if="target.everywhere" class="mt-3 text-sm text-outline">Everyone in the chosen groups, wherever they are.</p>
+        <template v-else>
+        <p class="mt-3 text-xs text-outline">A Senatorial Collation Officer gets it when their district covers a chosen area.</p>
         <div class="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Area type">
           <button v-for="p in PICKS" :key="p.id" type="button" role="tab" :aria-selected="pick === p.id" class="rounded-xl px-3 py-1.5 text-sm font-semibold" :class="pick === p.id ? 'bg-deep-navy text-pure-white' : 'bg-surface-container text-on-surface'" @click="pick = p.id">
             {{ p.label }}
@@ -317,15 +358,12 @@ const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibo
             </span>
             <button v-if="chips.length" type="button" class="text-xs font-semibold text-primary hover:underline" @click="clearAll">Clear</button>
           </div>
-          <label class="mt-3 flex items-center gap-2 text-sm">
-            <input v-model="target.include_contacts" type="checkbox" class="h-4 w-4" />
-            Also supporter contacts in these areas (not only registered voters)
-          </label>
         </div>
+        </template>
       </section>
 
       <section :class="card">
-        <h2 class="font-button-text text-lg font-bold text-primary">2. Message</h2>
+        <h2 class="font-button-text text-lg font-bold text-primary">3. Message</h2>
         <textarea v-model="body" rows="4" maxlength="640" class="ui-input mt-3 w-full py-2" placeholder="e.g. Hello {First_Name}, polls open 8:30am on Saturday at {Polling_Unit}. Bring your PVC." />
         <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-outline">
           <span>Insert:</span>
@@ -336,17 +374,25 @@ const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibo
       </section>
 
       <section :class="card">
-        <h2 class="font-button-text text-lg font-bold text-primary">3. Check and send</h2>
+        <h2 class="font-button-text text-lg font-bold text-primary">4. Check and send</h2>
         <div v-if="preview" class="mt-3 grid gap-3 sm:grid-cols-4">
-          <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">Voters in area</p><p class="mt-1 text-xl font-bold">{{ preview.voters.toLocaleString() }}</p></div>
+          <div class="rounded-xl bg-surface-container-low p-3">
+            <p :class="capsLabel">People chosen</p>
+            <p class="mt-1 text-xl font-bold">{{ (preview.voters + preview.contacts + preview.agents).toLocaleString() }}</p>
+            <p class="text-[11px] text-outline">
+              <template v-if="target.include_voters">{{ preview.voters.toLocaleString() }} voters · </template>
+              <template v-if="target.include_contacts">{{ preview.contacts.toLocaleString() }} contacts · </template>
+              <template v-for="g in options.agent_groups.filter((x) => target.agent_groups.includes(x.id))" :key="g.id">{{ (preview.agent_groups[g.id] || 0).toLocaleString() }} {{ g.label.toLowerCase() }} · </template>
+            </p>
+          </div>
           <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">With a phone</p><p class="mt-1 text-xl font-bold">{{ preview.with_phone.toLocaleString() }}</p></div>
           <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">Will receive</p><p class="mt-1 text-xl font-bold text-primary">{{ preview.recipients.toLocaleString() }}</p><p class="text-[11px] text-outline">unique numbers</p></div>
           <div class="rounded-xl bg-surface-container-low p-3"><p :class="capsLabel">SMS credits</p><p class="mt-1 text-xl font-bold">{{ preview.credits.toLocaleString() }}</p></div>
         </div>
-        <p v-else class="mt-3 text-sm text-outline">{{ previewing ? "Counting…" : "Choose at least one area to see who gets it." }}</p>
+        <p v-else class="mt-3 text-sm text-outline">{{ previewing ? "Counting…" : "Choose who gets it and where to see the count." }}</p>
         <div class="mt-4 flex flex-wrap items-end gap-2">
           <label class="flex min-w-[12rem] flex-col gap-1"><span :class="capsLabel">Your phone, for a test</span><input v-model="testPhone" type="tel" class="ui-input h-10" placeholder="0803…" /></label>
-          <button type="button" class="h-10 rounded-xl bg-surface-container px-4 text-sm font-semibold text-primary disabled:opacity-50" :disabled="busy || !chosenCount || !body.trim()" @click="sendTest">Send me a test</button>
+          <button type="button" class="h-10 rounded-xl bg-surface-container px-4 text-sm font-semibold text-primary disabled:opacity-50" :disabled="busy || !ready || !body.trim()" @click="sendTest">Send me a test</button>
           <button type="button" class="ml-auto h-10 rounded-xl bg-electric-pink px-5 text-sm font-semibold text-pure-white disabled:opacity-50" :disabled="busy || !preview?.recipients || !body.trim()" @click="send">
             {{ preview?.recipients ? `Send to ${preview.recipients.toLocaleString()}` : "Send" }}
           </button>
@@ -354,14 +400,14 @@ const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs font-semibo
       </section>
 
       <section :class="card">
-        <h2 class="font-button-text text-base font-bold text-primary">Recent area messages</h2>
+        <h2 class="font-button-text text-base font-bold text-primary">Recent SMS</h2>
         <p v-if="!history.length" class="mt-2 text-sm text-outline">None yet.</p>
         <ul v-else class="mt-2 divide-y divide-outline-variant/20">
           <li v-for="b in history" :key="b.id" class="py-3 text-sm">
             <div class="flex flex-wrap items-start gap-3">
               <div class="min-w-0 flex-1">
                 <p class="text-on-surface">“{{ b.body }}”</p>
-                <p class="mt-0.5 text-xs text-outline">{{ b.areas.join(", ") }} · {{ fmt(b.created_at) }}{{ b.created_by ? ` · ${b.created_by}` : "" }}{{ b.sender_id ? ` · from ${b.sender_id}` : "" }}</p>
+                <p class="mt-0.5 text-xs text-outline">{{ (b.audience || []).join(", ") }} · {{ b.areas.join(", ") }} · {{ fmt(b.created_at) }}{{ b.created_by ? ` · ${b.created_by}` : "" }}{{ b.sender_id ? ` · from ${b.sender_id}` : "" }}</p>
               </div>
               <span class="rounded-full px-2 py-0.5 text-[11px] font-bold" :class="b.status === 'done' ? 'bg-action-green/15 text-action-green' : b.status === 'failed' ? 'bg-error-container/50 text-error' : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'">
                 {{ b.status === "sending" ? "Sending…" : b.status === "done" ? "Sent" : "Stopped" }}
