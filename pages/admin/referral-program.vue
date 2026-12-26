@@ -68,7 +68,7 @@ type Incentive = {
   level: number;
   source_name: string | null;
   amount_ngn: number;
-  status: "held" | "earned" | "paid";
+  status: "held" | "earned" | "sending" | "paid";
   created_at: string;
   payment_reference: string | null;
 };
@@ -260,7 +260,61 @@ function exportPayoutsCsv() {
   URL.revokeObjectURL(url);
 }
 
-const statusLabel: Record<string, string> = { held: "Held (VIN not verified)", earned: "To be paid", paid: "Paid" };
+const statusLabel: Record<string, string> = { held: "Held (VIN not verified)", earned: "To be paid", sending: "Being sent", paid: "Paid" };
+
+function incentiveFor(r: Incentive) {
+  if (r.kind === "vin_verified") return "Verified their VIN";
+  if (r.kind === "carry_over") return r.source_name || "Balance carried over";
+  return `Level ${r.level}: ${r.source_name || "new member"} registered`;
+}
+
+// ---- find anyone, to see their team and what they have earned ----
+type FoundPerson = Person & { referral_code: string | null; referred_by_name: string | null; phone: string | null; total_downline: number; wallet: Wallet };
+const peopleQuery = ref("");
+const people = ref<FoundPerson[]>([]);
+const peopleSearched = ref(false);
+const searchingPeople = ref(false);
+
+async function searchPeople() {
+  const q = peopleQuery.value.trim();
+  if (q.length < 2) {
+    people.value = [];
+    peopleSearched.value = false;
+    return;
+  }
+  searchingPeople.value = true;
+  try {
+    people.value = await $fetch<FoundPerson[]>(`${base}/people`, { headers: authHeaders(), query: { q } });
+    peopleSearched.value = true;
+  } catch (err) {
+    error.value = detail(err, "Could not search.");
+  } finally {
+    searchingPeople.value = false;
+  }
+}
+
+// ---- bring rewards up to date with the settings ----
+const recalculating = ref(false);
+async function recalculate() {
+  if (!confirm("Credit every reward people should have under the current settings (for example for people who registered before incentives were turned on), and release held rewards of people who may now earn? A reward already credited is never credited twice.")) return;
+  recalculating.value = true;
+  error.value = "";
+  message.value = "";
+  try {
+    const res = await $fetch<{ people: number; referral_ids_created: number; rewards_credited: number; rewards_released: number; incentives_enabled: boolean }>(
+      `${base}/recalculate`,
+      { method: "POST", headers: authHeaders() },
+    );
+    message.value = res.incentives_enabled
+      ? `Checked ${res.people.toLocaleString()} people: ${res.rewards_credited.toLocaleString()} reward(s) credited, ${res.rewards_released.toLocaleString()} released, ${res.referral_ids_created.toLocaleString()} referral ID(s) created.`
+      : `Checked ${res.people.toLocaleString()} people and created ${res.referral_ids_created.toLocaleString()} referral ID(s). No rewards were credited because Pay incentives is off.`;
+    await load();
+  } catch (err) {
+    error.value = detail(err, "Could not bring rewards up to date.");
+  } finally {
+    recalculating.value = false;
+  }
+}
 </script>
 
 <template>
@@ -280,6 +334,15 @@ const statusLabel: Record<string, string> = { held: "Held (VIN not verified)", e
     <p v-if="message" class="text-sm text-emerald-600">{{ message }}</p>
 
     <template v-if="settings">
+      <div v-if="!settings.incentives_enabled" class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <strong>Pay incentives is off,</strong> so no one earns anything for registering people or verifying a VIN. Turn it on
+        below and save. To credit people who already registered, use <em>Bring rewards up to date</em> afterwards.
+      </div>
+      <div v-else-if="settings.vin_verification_enabled && summary && summary.incentives.held > 0" class="rounded-xl border border-ui-border bg-surface-container-lowest px-4 py-3 text-sm">
+        {{ naira(summary.incentives.held) }} is held because the people who earned it have not verified their VIN yet. It is
+        released the moment each of them verifies in the app, or for everyone if you turn VIN verification off.
+      </div>
+
       <!-- Settings -->
       <form class="ui-card space-y-4 p-5" @submit.prevent="save">
         <h2 class="font-semibold">Settings</h2>
@@ -336,10 +399,49 @@ const statusLabel: Record<string, string> = { held: "Held (VIN not verified)", e
           </p>
         </fieldset>
         <p class="text-xs text-outline">Changes apply to incentives earned from now on; amounts already earned do not change. Incentives are for registering and verifying only.</p>
-        <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50" :disabled="saving">
-          {{ saving ? "Saving…" : "Save settings" }}
-        </button>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50" :disabled="saving">
+            {{ saving ? "Saving…" : "Save settings" }}
+          </button>
+          <button type="button" class="rounded-lg border border-ui-border px-4 py-2 text-sm font-semibold disabled:opacity-50" :disabled="recalculating || saving" @click="recalculate">
+            {{ recalculating ? "Working…" : "Bring rewards up to date" }}
+          </button>
+        </div>
       </form>
+
+      <!-- Find a person -->
+      <section class="ui-card space-y-3 p-5">
+        <h2 class="font-semibold">Find a person</h2>
+        <form class="flex flex-wrap gap-2" @submit.prevent="searchPeople">
+          <input v-model="peopleQuery" type="search" class="ui-input min-w-[16rem] flex-1" placeholder="Name, phone, email or referral ID" aria-label="Find a person" />
+          <button type="submit" class="rounded-lg bg-deep-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="searchingPeople || peopleQuery.trim().length < 2">
+            {{ searchingPeople ? "Searching…" : "Search" }}
+          </button>
+        </form>
+        <div v-if="peopleSearched" class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead><tr class="border-b border-ui-border/40 text-outline"><th class="py-1 pr-3">Name</th><th class="py-1 pr-3">Referral ID</th><th class="py-1 pr-3">Referred by</th><th class="py-1 pr-3">Brought in</th><th class="py-1 pr-3">Whole team</th><th class="py-1 pr-3">Held</th><th class="py-1 pr-3">To be paid</th><th class="py-1 pr-3">Paid</th><th class="py-1"></th></tr></thead>
+            <tbody>
+              <tr v-for="p in people" :key="p.id" class="border-b border-ui-border/20">
+                <td class="py-1.5 pr-3">
+                  {{ p.name }} <span class="capitalize text-outline">· {{ p.account_type }}</span>
+                  <span v-if="!p.vin_verified" class="text-amber-700"> · VIN not verified</span>
+                  <span v-if="p.phone" class="block text-outline">{{ p.phone }}</span>
+                </td>
+                <td class="py-1.5 pr-3 font-mono">{{ p.referral_code || "—" }}</td>
+                <td class="py-1.5 pr-3">{{ p.referred_by_name || "—" }}</td>
+                <td class="py-1.5 pr-3">{{ p.direct_referrals ?? 0 }}</td>
+                <td class="py-1.5 pr-3">{{ p.total_downline }}</td>
+                <td class="py-1.5 pr-3">{{ naira(p.wallet.held) }}</td>
+                <td class="py-1.5 pr-3">{{ naira(p.wallet.earned) }}</td>
+                <td class="py-1.5 pr-3">{{ naira(p.wallet.paid) }}</td>
+                <td class="py-1.5"><button type="button" class="text-emerald-700 underline" @click="openTree(p.id)">View team</button></td>
+              </tr>
+              <tr v-if="!people.length"><td colspan="9" class="py-2 text-outline">No one matches.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <!-- Summary -->
       <section v-if="summary" class="ui-card space-y-3 p-5">
@@ -486,7 +588,7 @@ const statusLabel: Record<string, string> = { held: "Held (VIN not verified)", e
               <tr v-for="r in incentives" :key="r.id" class="border-b border-ui-border/20">
                 <td class="px-5 py-1.5">{{ when(r.created_at) }}</td>
                 <td class="py-1.5 pr-3">{{ r.earner_name }}</td>
-                <td class="py-1.5 pr-3">{{ r.kind === "vin_verified" ? "Verified their VIN" : `Level ${r.level}: ${r.source_name || "new member"} registered` }}</td>
+                <td class="py-1.5 pr-3">{{ incentiveFor(r) }}</td>
                 <td class="py-1.5 pr-3">{{ naira(r.amount_ngn) }}</td>
                 <td class="py-1.5 pr-5">{{ statusLabel[r.status] }}<template v-if="r.payment_reference"> · {{ r.payment_reference }}</template></td>
               </tr>

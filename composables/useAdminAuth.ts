@@ -15,6 +15,9 @@ export type Admin = {
 /** Keep in sync with backend `admin_bootstrap` tab tuples. */
 export const STATE_ADMIN_NAV_TABS = [
   "overview",
+  "members",
+  "donors",
+  "referrals",
   "live-monitor",
   "feeds",
   "snaps",
@@ -55,6 +58,9 @@ export const SUPER_ADMIN_NAV_TABS = [
 
 export const ORG_ADMIN_NAV_TABS = [
   "overview",
+  "members",
+  "donors",
+  "referrals",
   "feeds",
   "snaps",
   "recordings",
@@ -82,6 +88,8 @@ export const ORG_ADMIN_NAV_TABS = [
 
 export const ORG_OPERATOR_NAV_TABS = [
   "overview",
+  "members",
+  "donors",
   "feeds",
   "snaps",
   "recordings",

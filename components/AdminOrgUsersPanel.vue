@@ -17,6 +17,7 @@ type OrgMember = {
 type Organization = {
   id: string;
   legal_name: string;
+  name: string;
   slug: string;
   status: string;
   archetype?: string;
@@ -38,7 +39,45 @@ const FIELD_ROLES: MemberRole[] = ["lga_supervisor", "ward_supervisor", "supervi
 
 const emit = defineEmits<{ (e: "error", msg: string): void; (e: "message", msg: string): void }>();
 
-const { authHeaders, apiBase, admin } = useAdminAuth();
+const { authHeaders, apiBase, admin, isOrgManager, refreshMe } = useAdminAuth();
+
+// ---- organization name (owners/admins can change it) ----
+const renaming = ref(false);
+const renameForm = reactive({ name: "", legal_name: "" });
+const renameSaving = ref(false);
+const renameError = ref("");
+
+function startRename() {
+  renameForm.name = org.value?.name || org.value?.legal_name || "";
+  renameForm.legal_name = org.value?.legal_name || "";
+  renameError.value = "";
+  renaming.value = true;
+}
+
+async function saveRename() {
+  const name = renameForm.name.trim();
+  if (name.length < 2) {
+    renameError.value = "Enter the organization's name.";
+    return;
+  }
+  renameSaving.value = true;
+  renameError.value = "";
+  try {
+    org.value = await $fetch<Organization>(`${apiBase}/admin/organizations/me`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: { name, legal_name: renameForm.legal_name.trim() || null },
+    });
+    renaming.value = false;
+    emit("message", `Organization renamed to ${org.value.name}.`);
+    await refreshMe(); // the sidebar shows the new name
+  } catch (e) {
+    const d = (e as { data?: { detail?: unknown } })?.data?.detail;
+    renameError.value = typeof d === "string" ? d : "Could not rename the organization.";
+  } finally {
+    renameSaving.value = false;
+  }
+}
 const { lgas, wards, loadingWards, loadLgas, loadWards } = useOgunGeo();
 
 const loading = ref(true);
@@ -381,7 +420,7 @@ onMounted(async () => {
         <p class="font-label-caps text-on-surface-variant">{{ org?.slug || admin?.org_name || "TENANT" }}</p>
         <h1 class="mt-1 font-headline-md text-2xl font-bold text-primary">Org Users &amp; Roles</h1>
         <p class="mt-1 text-sm text-on-surface-variant">
-          Create and edit users for {{ org?.legal_name || "your organization" }}.
+          Create and edit users for {{ org?.name || org?.legal_name || "your organization" }}.
           <template v-if="isPoliticalOrg">
             HQ: Director-General &amp; Campaign Manager (full admin). Field: LGA Coordinator, Ward Coordinator,
             Supervisor &amp; Polling Unit Agent (mobile app). Any role can be changed to any other.
@@ -402,6 +441,43 @@ onMounted(async () => {
         <span class="material-symbols-outlined text-[18px]">person_add</span>
         Add user
       </button>
+    </div>
+
+    <div v-if="org" class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
+      <div v-if="!renaming" class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold uppercase tracking-wide text-outline">Organization name</p>
+          <p class="mt-1 truncate text-lg font-bold text-primary">{{ org.name || org.legal_name }}</p>
+          <p v-if="org.legal_name && org.legal_name !== org.name" class="text-xs text-on-surface-variant">Legal name: {{ org.legal_name }}</p>
+        </div>
+        <button
+          v-if="isOrgManager"
+          type="button"
+          class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-primary hover:bg-surface-container"
+          @click="startRename"
+        >
+          <span class="material-symbols-outlined text-[18px]">edit</span>
+          Change name
+        </button>
+      </div>
+      <form v-else class="flex flex-col gap-3" @submit.prevent="saveRename">
+        <label class="text-sm">
+          <span class="mb-1 block font-semibold">Organization name</span>
+          <input v-model="renameForm.name" type="text" required minlength="2" maxlength="200" class="w-full rounded-xl border border-outline-variant px-3 py-2" />
+          <span class="mt-1 block text-xs text-outline">Shown in the dashboard, the app and on your fundraising campaigns.</span>
+        </label>
+        <label class="text-sm">
+          <span class="mb-1 block font-semibold">Legal name <span class="font-normal text-outline">(optional)</span></span>
+          <input v-model="renameForm.legal_name" type="text" maxlength="200" class="w-full rounded-xl border border-outline-variant px-3 py-2" placeholder="Same as the name" />
+        </label>
+        <p v-if="renameError" class="text-sm text-error">{{ renameError }}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="h-10 rounded-xl px-4 text-sm font-semibold text-primary hover:bg-surface-container" @click="renaming = false">Cancel</button>
+          <button type="submit" class="h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary disabled:opacity-50" :disabled="renameSaving">
+            {{ renameSaving ? "Saving…" : "Save name" }}
+          </button>
+        </div>
+      </form>
     </div>
 
     <div v-if="credentialNote" class="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-on-surface">

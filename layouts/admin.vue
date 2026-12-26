@@ -58,7 +58,7 @@
                 type="button"
                 class="flex items-center gap-3 rounded-xl px-3 py-2.5 font-button-text text-sm transition-colors"
                 :class="
-                  activeTab === item.id
+                  ('to' in item && item.to ? route.path === item.to : activeTab === item.id && route.path === '/admin/dashboard')
                     ? 'bg-surface-container-lowest/10 font-bold text-pure-white shadow-[0_1px_8px_rgba(0,0,0,0.04)]'
                     : 'text-on-primary-container hover:bg-surface-container-lowest/5 hover:text-pure-white'
                 "
@@ -254,7 +254,6 @@ const setupLinks = computed(() =>
         { to: "/admin/geography", label: "LGAs, wards & units", icon: "account_tree" },
         { to: "/admin/sms-senders", label: "SMS sender IDs", icon: "sms" },
         { to: "/admin/sms-area", label: "SMS by area", icon: "campaign" },
-        { to: "/admin/referral-program", label: "Referrals & incentives", icon: "account_tree" },
       ]
     : [],
 );
@@ -350,8 +349,9 @@ watch(
   navGroups,
   (groups) => {
     const flat = groups.flatMap((g) => g.items);
-    if (!flat.some((item) => item.id === activeTab.value) && flat.length) {
-      activeTab.value = flat[0].id as AdminTabId;
+    const tabs = flat.filter((item) => !("to" in item && item.to));
+    if (!tabs.some((item) => item.id === activeTab.value) && tabs.length) {
+      activeTab.value = tabs[0].id as AdminTabId;
     }
     for (const group of groups) {
       if (group.items.some((item) => item.id === activeTab.value) && !openNavGroups.value.includes(group.id)) {

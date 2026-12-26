@@ -693,6 +693,13 @@
       />
     </section>
 
+    <section v-else-if="activeTab === 'members' || activeTab === 'donors'" class="flex flex-col gap-6">
+      <AdminMembersPanel
+        :kind="activeTab === 'donors' ? 'donor' : 'member'"
+        :org-id="orgQuery.org_id ? String(orgQuery.org_id) : null"
+      />
+    </section>
+
     <section v-else-if="activeTab === 'sms-analytics'" class="flex flex-col gap-6">
       <AdminCrmSmsAnalyticsPanel
         @error="(msg: string) => (actionError = msg)"

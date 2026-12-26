@@ -2,6 +2,8 @@ export type AdminNavItem = {
   id: string;
   label: string;
   icon: string;
+  /** A page of its own instead of a dashboard tab. */
+  to?: string;
 };
 
 export type AdminNavGroup = {
@@ -29,6 +31,15 @@ export const ADMIN_NAV_GROUPS = [
       { id: "field-agents", label: "Agents", icon: "badge" },
       { id: "sms-analytics", label: "SMS Delivery Analytics", icon: "cell_tower" },
       { id: "inbox", label: "Inbox", icon: "inbox" },
+    ],
+  },
+  {
+    id: "people",
+    label: "Members & Donors",
+    items: [
+      { id: "members", label: "Members", icon: "card_membership" },
+      { id: "donors", label: "Donors", icon: "savings" },
+      { id: "referrals", label: "Referrals & Incentives", icon: "share", to: "/admin/referral-program" },
     ],
   },
   {
@@ -90,6 +101,7 @@ export function useAdminShell() {
   const openNavGroups = useState<string[]>("adminOpenNavGroups", () => [
     "command",
     "crm",
+    "people",
     "deployment",
     "field",
     "fundraising",
@@ -100,6 +112,12 @@ export function useAdminShell() {
   const route = useRoute();
 
   function setTab(id: AdminTabId) {
+    const page = (ADMIN_NAV as readonly AdminNavItem[]).find((item) => item.id === id)?.to;
+    if (page) {
+      sidebarOpen.value = false;
+      void navigateTo(page);
+      return;
+    }
     activeTab.value = id;
     sidebarOpen.value = false;
     // Tabs live on the dashboard; from a standalone admin page (e.g. an agent page) go back to it.
