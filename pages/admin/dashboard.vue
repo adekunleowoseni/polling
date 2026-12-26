@@ -693,6 +693,13 @@
       />
     </section>
 
+    <section v-else-if="activeTab === 'my-space'" class="flex flex-col gap-6">
+      <AdminMySpacePanel
+        @error="(msg: string) => (actionError = msg)"
+        @message="(msg: string) => (message = msg)"
+      />
+    </section>
+
     <section v-else-if="activeTab === 'members' || activeTab === 'donors'" class="flex flex-col gap-6">
       <AdminMembersPanel
         :kind="activeTab === 'donors' ? 'donor' : 'member'"

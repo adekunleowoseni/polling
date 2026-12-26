@@ -41,6 +41,7 @@ export const ADMIN_NAV_GROUPS = [
       { id: "members", label: "Members", icon: "card_membership" },
       { id: "donors", label: "Donors", icon: "savings" },
       { id: "referrals", label: "Referrals & Incentives", icon: "share", to: "/admin/referral-program" },
+      { id: "my-space", label: "My Space", icon: "diversity_3" },
     ],
   },
   {

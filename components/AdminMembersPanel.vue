@@ -156,6 +156,104 @@ async function submitReset() {
   }
 }
 
+// ---- edit ----
+const editFor = ref<Row | null>(null);
+const editForm = reactive({ name: "", email: "", phone: "", account_type: "member", lga: "", ward: "" });
+const editSaving = ref(false);
+const editError = ref("");
+const lgaOptions = ref<string[]>([]);
+const wardOptions = ref<string[]>([]);
+
+async function loadLgas() {
+  if (lgaOptions.value.length) return;
+  try {
+    lgaOptions.value = await $fetch<string[]>(`${apiBase}/geo/states/ogun/lgas`);
+  } catch {
+    lgaOptions.value = [];
+  }
+}
+async function loadWards(lga: string) {
+  wardOptions.value = [];
+  if (!lga) return;
+  try {
+    wardOptions.value = await $fetch<string[]>(`${apiBase}/geo/states/ogun/lgas/${encodeURIComponent(lga)}/wards`);
+  } catch {
+    wardOptions.value = [];
+  }
+}
+const placeLocked = computed(() => !!editFor.value?.vin_verified && !!editFor.value?.polling_unit);
+
+function openEdit(row: Row) {
+  editFor.value = row;
+  Object.assign(editForm, {
+    name: row.name,
+    email: row.email || "",
+    phone: row.phone || "",
+    account_type: row.account_type === "donor" ? "donor" : row.account_type === "voter" ? "voter" : "member",
+    lga: row.lga || "",
+    ward: row.ward || "",
+  });
+  editError.value = "";
+  if (!placeLocked.value) {
+    void loadLgas();
+    void loadWards(editForm.lga);
+  }
+}
+watch(
+  () => editForm.lga,
+  (lga, old) => {
+    if (!editFor.value || placeLocked.value || lga === old) return;
+    if (old !== undefined && lga !== (editFor.value.lga || "")) editForm.ward = "";
+    void loadWards(lga);
+  },
+);
+
+async function saveEdit() {
+  const row = editFor.value;
+  if (!row) return;
+  editSaving.value = true;
+  editError.value = "";
+  const body: Record<string, unknown> = {
+    name: editForm.name.trim(),
+    phone: editForm.phone.trim() || null,
+    account_type: editForm.account_type,
+  };
+  if (editForm.email.trim() || row.email) body.email = editForm.email.trim();
+  if (!placeLocked.value && (editForm.lga !== (row.lga || "") || editForm.ward !== (row.ward || ""))) {
+    if (editForm.lga && !editForm.ward) {
+      editError.value = "Choose the ward too, or clear the LGA.";
+      editSaving.value = false;
+      return;
+    }
+    body.lga = editForm.lga || null;
+    body.ward = editForm.ward || null;
+  }
+  try {
+    await $fetch(`${apiBase}/admin/members/${row.id}`, { method: "PATCH", headers: authHeaders(), body });
+    toast.success(`${editForm.name.trim()} updated.`);
+    editFor.value = null;
+    void load();
+  } catch (e) {
+    editError.value = errorText(e, "Could not save the changes.");
+  } finally {
+    editSaving.value = false;
+  }
+}
+
+// ---- delete ----
+async function removePerson(row: Row) {
+  const what = isDonor.value ? "donor" : "member";
+  const extra = row.vin_verified ? "\n\nTheir voter-register record stays in the voter register, unclaimed." : "";
+  if (!confirm(`Delete ${row.name}'s ${what} account? They are signed out and lose their account; they can register again.${extra}`)) return;
+  try {
+    await $fetch(`${apiBase}/admin/members/${row.id}`, { method: "DELETE", headers: authHeaders() });
+    toast.success(`${row.name}'s account was deleted.`);
+    void load();
+  } catch (e) {
+    toast.error(errorText(e, "Could not delete the account."));
+  }
+}
+
 async function copyPassword() {
   if (!resetResult.value) return;
   try {
@@ -270,11 +368,21 @@ async function copyPassword() {
               <span class="text-xs text-outline">{{ r.direct_referrals }} registered<template v-if="r.referred_by_name"> · by {{ r.referred_by_name }}</template></span>
             </td>
             <td class="px-4 py-3 text-xs text-outline">{{ when(r.joined_at) }}</td>
-            <td v-if="data?.can_reset_passwords" class="px-4 py-3 text-right">
-              <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container" @click="openReset(r)">
-                <span class="material-symbols-outlined text-[16px]">lock_reset</span>
-                Password
-              </button>
+            <td v-if="data?.can_reset_passwords" class="px-4 py-3">
+              <div class="flex justify-end gap-1.5">
+                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container" :aria-label="`Edit ${r.name}`" @click="openEdit(r)">
+                  <span class="material-symbols-outlined text-[16px]">edit</span>
+                  Edit
+                </button>
+                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container" :aria-label="`Change password for ${r.name}`" @click="openReset(r)">
+                  <span class="material-symbols-outlined text-[16px]">lock_reset</span>
+                  Password
+                </button>
+                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-semibold text-error hover:bg-error-container/40" :aria-label="`Delete ${r.name}`" @click="removePerson(r)">
+                  <span class="material-symbols-outlined text-[16px]">delete</span>
+                  Delete
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="!loading && data && !data.rows.length">
@@ -293,6 +401,61 @@ async function copyPassword() {
       <button type="button" class="rounded-lg border border-outline-variant px-3 py-1.5 disabled:opacity-40" :disabled="page <= 1 || loading" @click="goPage(page - 1)">Previous</button>
       <span class="text-outline">Page {{ page }} of {{ pages }}</span>
       <button type="button" class="rounded-lg border border-outline-variant px-3 py-1.5 disabled:opacity-40" :disabled="page >= pages || loading" @click="goPage(page + 1)">Next</button>
+    </div>
+
+    <!-- Edit -->
+    <div v-if="editFor" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" :aria-label="`Edit ${editFor.name}`" @click.self="editFor = null">
+      <form class="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-xl" @submit.prevent="saveEdit">
+        <h3 class="text-lg font-bold text-primary">Edit {{ isDonor ? "donor" : "member" }}</h3>
+        <div class="mt-4 flex flex-col gap-3 text-sm">
+          <label>
+            <span class="mb-1 block font-semibold">Name</span>
+            <input v-model="editForm.name" type="text" required minlength="2" maxlength="120" class="w-full rounded-xl border border-outline-variant px-3 py-2" />
+          </label>
+          <label>
+            <span class="mb-1 block font-semibold">Email</span>
+            <input v-model="editForm.email" type="email" maxlength="200" class="w-full rounded-xl border border-outline-variant px-3 py-2" />
+          </label>
+          <label>
+            <span class="mb-1 block font-semibold">Phone</span>
+            <input v-model="editForm.phone" type="tel" maxlength="20" class="w-full rounded-xl border border-outline-variant px-3 py-2" />
+          </label>
+          <label>
+            <span class="mb-1 block font-semibold">Account type</span>
+            <select v-model="editForm.account_type" class="w-full rounded-xl border border-outline-variant px-3 py-2">
+              <option value="member">Member</option>
+              <option value="donor">Donor</option>
+              <option value="voter">Voter</option>
+            </select>
+          </label>
+          <p v-if="placeLocked" class="rounded-xl bg-surface-container px-3 py-2 text-xs text-on-surface-variant">
+            {{ editFor.lga }} · {{ editFor.ward }} · {{ editFor.polling_unit }}: from their voter record, so it can't be changed.
+          </p>
+          <template v-else>
+            <label>
+              <span class="mb-1 block font-semibold">LGA</span>
+              <select v-model="editForm.lga" class="w-full rounded-xl border border-outline-variant px-3 py-2">
+                <option value="">Not set</option>
+                <option v-for="l in lgaOptions" :key="l" :value="l">{{ l }}</option>
+              </select>
+            </label>
+            <label>
+              <span class="mb-1 block font-semibold">Ward</span>
+              <select v-model="editForm.ward" class="w-full rounded-xl border border-outline-variant px-3 py-2" :disabled="!editForm.lga">
+                <option value="">{{ editForm.lga ? "Choose a ward" : "Choose the LGA first" }}</option>
+                <option v-for="w in wardOptions" :key="w" :value="w">{{ w }}</option>
+              </select>
+            </label>
+          </template>
+          <p v-if="editError" class="text-sm text-error">{{ editError }}</p>
+        </div>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="rounded-xl px-4 py-2 text-sm font-semibold text-primary hover:bg-surface-container" @click="editFor = null">Cancel</button>
+          <button type="submit" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-50" :disabled="editSaving">
+            {{ editSaving ? "Saving…" : "Save" }}
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Password reset -->
