@@ -378,7 +378,7 @@ onMounted(async () => {
         <p v-else-if="!groups.length" class="p-4 text-sm text-outline">No groups yet. Create one to open My Space in the app.</p>
         <ul v-else class="max-h-[40rem] divide-y divide-outline-variant/30 overflow-y-auto">
           <li v-for="g in groups" :key="g.id">
-            <button type="button" class="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-surface-container-low" :class="selected?.id === g.id ? 'bg-[#3390EC]/10' : ''" @click="openGroup(g.id)">
+            <button type="button" class="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-surface-container-low" :class="selected?.id === g.id ? 'bg-electric-pink/10' : ''" @click="openGroup(g.id)">
               <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" :style="{ background: colorFor(g.name) }">{{ initials(g.name) }}</span>
               <span class="min-w-0 flex-1">
                 <span class="flex items-baseline justify-between gap-2">
@@ -401,7 +401,7 @@ onMounted(async () => {
       </aside>
 
       <!-- Chat -->
-      <section class="flex min-h-[34rem] flex-col overflow-hidden rounded-2xl shadow-sm" style="background: #dfe7d8">
+      <section class="flex min-h-[34rem] flex-col overflow-hidden rounded-2xl shadow-sm" style="background: #f3eef1">
         <template v-if="selected">
           <header class="flex flex-wrap items-center gap-3 bg-white px-4 py-2.5">
             <span class="flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-white" :style="{ background: colorFor(selected.name) }">{{ initials(selected.name) }}</span>
@@ -420,20 +420,20 @@ onMounted(async () => {
           </header>
 
           <div ref="listEl" class="flex-1 overflow-y-auto px-4 py-3" style="max-height: 32rem" aria-live="polite">
-            <p v-if="!messages.length" class="mx-auto mt-10 w-fit rounded-full bg-black/20 px-3 py-1 text-xs text-white">No messages yet. Say hello.</p>
+            <p v-if="!messages.length" class="mx-auto mt-10 w-fit rounded-full bg-deep-navy/45 px-3 py-1 text-xs text-white">No messages yet. Say hello.</p>
             <template v-for="item in withDays" :key="item.key">
-              <p v-if="item.kind === 'day'" class="mx-auto my-2 w-fit rounded-full bg-black/20 px-3 py-0.5 text-xs font-semibold text-white">{{ item.label }}</p>
+              <p v-if="item.kind === 'day'" class="mx-auto my-2 w-fit rounded-full bg-deep-navy/45 px-3 py-0.5 text-xs font-semibold text-white">{{ item.label }}</p>
               <div v-else class="group my-1 flex" :class="item.m.mine ? 'justify-end' : 'justify-start'">
-                <div class="relative max-w-[75%] rounded-2xl px-3 py-1.5 shadow-sm" :class="item.m.mine ? 'rounded-br-md bg-[#EFFDDE]' : 'rounded-bl-md bg-white'">
+                <div class="relative max-w-[75%] rounded-2xl px-3 py-1.5 shadow-sm" :class="item.m.mine ? 'rounded-br-md bg-[#FFE4EC]' : 'rounded-bl-md bg-white'">
                   <p v-if="!item.m.mine" class="text-[13px] font-semibold" :style="{ color: colorFor(item.m.sender_name) }">
                     {{ item.m.sender_name }} <span class="font-normal text-outline">· {{ item.m.sender_role }}</span>
                   </p>
-                  <div v-if="item.m.reply_to" class="my-1 border-l-2 border-[#3390EC] pl-2 text-xs">
-                    <p class="font-semibold text-[#3390EC]">{{ item.m.reply_to.sender_name }}</p>
+                  <div v-if="item.m.reply_to" class="my-1 border-l-2 border-electric-pink pl-2 text-xs">
+                    <p class="font-semibold text-electric-pink">{{ item.m.reply_to.sender_name }}</p>
                     <p class="truncate text-outline">{{ item.m.reply_to.body }}</p>
                   </div>
                   <p class="whitespace-pre-wrap break-words text-sm" :class="item.m.deleted ? 'italic text-outline' : 'text-on-surface'">{{ item.m.body }}</p>
-                  <p class="mt-0.5 flex items-center justify-end gap-1 text-[11px]" :class="item.m.mine ? 'text-[#4FAE4E]' : 'text-outline'">
+                  <p class="mt-0.5 flex items-center justify-end gap-1 text-[11px]" :class="item.m.mine ? 'text-[#D62F6B]' : 'text-outline'">
                     <span v-if="!item.m.mine && placeOf(item.m)" class="mr-auto truncate pr-2">{{ placeOf(item.m) }}</span>
                     {{ time(item.m.created_at) }}
                     <span v-if="item.m.mine" class="material-symbols-outlined text-[14px]">done_all</span>
@@ -448,22 +448,22 @@ onMounted(async () => {
           </div>
 
           <form class="flex flex-col gap-1 bg-white px-3 py-2" @submit.prevent="send">
-            <div v-if="replyTo" class="flex items-center gap-2 border-l-2 border-[#3390EC] pl-2 text-xs">
+            <div v-if="replyTo" class="flex items-center gap-2 border-l-2 border-electric-pink pl-2 text-xs">
               <div class="min-w-0 flex-1">
-                <p class="font-semibold text-[#3390EC]">Reply to {{ replyTo.sender_name }}</p>
+                <p class="font-semibold text-electric-pink">Reply to {{ replyTo.sender_name }}</p>
                 <p class="truncate text-outline">{{ replyTo.body }}</p>
               </div>
               <button type="button" class="material-symbols-outlined text-[18px] text-outline" aria-label="Cancel reply" @click="replyTo = null">close</button>
             </div>
             <div class="flex items-end gap-2">
               <textarea v-model="draft" rows="1" maxlength="2000" class="max-h-32 min-h-[2.5rem] flex-1 resize-none rounded-2xl bg-surface-container-low px-4 py-2 text-sm outline-none" :placeholder="`Message as the organization`" aria-label="Message" @keydown.enter.exact.prevent="send" />
-              <button type="submit" class="flex h-10 w-10 items-center justify-center rounded-full bg-[#3390EC] text-white disabled:opacity-40" :disabled="sending || !draft.trim()" aria-label="Send">
+              <button type="submit" class="flex h-10 w-10 items-center justify-center rounded-full bg-electric-pink text-white disabled:opacity-40" :disabled="sending || !draft.trim()" aria-label="Send">
                 <span class="material-symbols-outlined text-[20px]">send</span>
               </button>
             </div>
           </form>
         </template>
-        <div v-else class="m-auto rounded-full bg-black/20 px-4 py-1.5 text-sm text-white">Choose a group to see the chat</div>
+        <div v-else class="m-auto rounded-full bg-deep-navy/45 px-4 py-1.5 text-sm text-white">Choose a group to see the chat</div>
       </section>
     </div>
   </div>
