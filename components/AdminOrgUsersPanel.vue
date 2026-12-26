@@ -54,6 +54,60 @@ function startRename() {
   renaming.value = true;
 }
 
+// ---- organization logo (shown on everyone's dashboard in the mobile app) ----
+const logoUrl = ref<string | null>(null);
+const logoBusy = ref(false);
+const logoError = ref("");
+const logoInput = ref<HTMLInputElement | null>(null);
+
+async function loadBranding() {
+  try {
+    const b = await $fetch<{ logo_url: string | null }>(`${apiBase}/admin/organizations/me/branding`, { headers: authHeaders() });
+    logoUrl.value = b.logo_url;
+  } catch {
+    logoUrl.value = null;
+  }
+}
+
+async function onLogoPicked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    logoError.value = "The logo must be under 2 MB.";
+    return;
+  }
+  logoBusy.value = true;
+  logoError.value = "";
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const b = await $fetch<{ logo_url: string | null }>(`${apiBase}/admin/organizations/me/logo`, { method: "POST", headers: authHeaders(), body: form });
+    logoUrl.value = b.logo_url;
+    emit("message", "Logo saved. It shows on everyone's dashboard in the app.");
+  } catch (err) {
+    const d = (err as { data?: { detail?: unknown } })?.data?.detail;
+    logoError.value = typeof d === "string" ? d : "Could not upload the logo.";
+  } finally {
+    logoBusy.value = false;
+  }
+}
+
+async function removeLogo() {
+  if (!confirm("Remove the organization's logo?")) return;
+  logoBusy.value = true;
+  logoError.value = "";
+  try {
+    await $fetch(`${apiBase}/admin/organizations/me/logo`, { method: "DELETE", headers: authHeaders() });
+    logoUrl.value = null;
+  } catch {
+    logoError.value = "Could not remove the logo.";
+  } finally {
+    logoBusy.value = false;
+  }
+}
+
 async function saveRename() {
   const name = renameForm.name.trim();
   if (name.length < 2) {
@@ -234,6 +288,7 @@ async function refresh() {
     members.value = await $fetch<OrgMember[]>(`${apiBase}/admin/organizations/me/users`, {
       headers: authHeaders(),
     });
+    void loadBranding();
   } catch {
     org.value = null;
     members.value = [];
@@ -445,11 +500,33 @@ onMounted(async () => {
 
     <div v-if="org" class="rounded-2xl bg-surface-container-lowest p-5 shadow-sm">
       <div v-if="!renaming" class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-4">
+          <div class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-outline-variant bg-off-white">
+            <img v-if="logoUrl" :src="`${apiBase}${logoUrl}`" :alt="`${org.name || org.legal_name} logo`" class="h-full w-full object-contain" />
+            <span v-else class="material-symbols-outlined text-[28px] text-outline" aria-hidden="true">apartment</span>
+          </div>
         <div class="min-w-0">
           <p class="text-xs font-semibold uppercase tracking-wide text-outline">Organization name</p>
           <p class="mt-1 truncate text-lg font-bold text-primary">{{ org.name || org.legal_name }}</p>
           <p v-if="org.legal_name && org.legal_name !== org.name" class="text-xs text-on-surface-variant">Legal name: {{ org.legal_name }}</p>
+          <p class="text-xs text-outline">The name and logo show on everyone's dashboard in the mobile app.</p>
+          <p v-if="logoError" class="text-xs text-error">{{ logoError }}</p>
         </div>
+        </div>
+        <div v-if="isOrgManager" class="flex flex-wrap gap-2">
+          <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="onLogoPicked" />
+          <button
+            type="button"
+            class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-primary hover:bg-surface-container disabled:opacity-50"
+            :disabled="logoBusy"
+            @click="logoInput?.click()"
+          >
+            <span class="material-symbols-outlined text-[18px]">image</span>
+            {{ logoBusy ? "Uploading…" : logoUrl ? "Change logo" : "Upload logo" }}
+          </button>
+          <button v-if="logoUrl" type="button" class="h-10 rounded-xl px-3 text-sm font-semibold text-error hover:bg-surface-container disabled:opacity-50" :disabled="logoBusy" @click="removeLogo">
+            Remove logo
+          </button>
         <button
           v-if="isOrgManager"
           type="button"
@@ -459,6 +536,7 @@ onMounted(async () => {
           <span class="material-symbols-outlined text-[18px]">edit</span>
           Change name
         </button>
+        </div>
       </div>
       <form v-else class="flex flex-col gap-3" @submit.prevent="saveRename">
         <label class="text-sm">
